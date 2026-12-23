@@ -53,11 +53,11 @@ export function assemble({ node, license, dir }) {
   fs.copyFileSync(license, path.join(dir, 'runtime', 'LICENSE'));
 }
 
-/** 用 Windows 自带的功能压缩，中文文件名不会乱 */
+/** 用 Windows 自带的功能压缩。逐个放进去，因为整个文件夹一起压时它会用反斜杠，有的解压软件认不出文件夹 */
 export function zip(dir, out, level = 'Optimal') {
   fs.rmSync(out, { force: true });
   execFileSync(path.join(SYSTEM, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command',
-    "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:PACK_DIR, $env:PACK_OUT, $env:PACK_LEVEL, $true)"],
+    "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; Add-Type -AssemblyName System.IO.Compression; $from = [IO.Path]::GetDirectoryName($env:PACK_DIR).Length + 1; $zip = [IO.Compression.ZipFile]::Open($env:PACK_OUT, 'Create'); try { foreach ($f in [IO.Directory]::GetFiles($env:PACK_DIR, '*', 'AllDirectories')) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $f.Substring($from).Replace('\\', '/'), $env:PACK_LEVEL) } } finally { $zip.Dispose() }"],
   { env: { ...process.env, PACK_DIR: dir, PACK_OUT: out, PACK_LEVEL: level }, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 

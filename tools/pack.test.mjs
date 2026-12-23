@@ -5,16 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { assemble, sha256, unpack, verify, zip } from './pack.mjs';
+import { assemble, check, sha256, unpack, verify, zip } from './pack.mjs';
 
 const SYSTEM = path.join(process.env.SystemRoot, 'System32');
 const CMD = '旧盘核对器.cmd';
+const READY = process.env.PACK_ZIP && path.resolve(process.env.PACK_ZIP); // 发布前设成要发布的那个包，直接测它
 const temp = () => fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'jpc-pack '));
 /** 只有系统自带程序的环境。extra 里放一个假的 node，看会不会用错 */
 const bare = (dir, extra) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path$|node|psmodulepath$)/i.test(k))), Path: [extra, SYSTEM, path.join(SYSTEM, 'WindowsPowerShell', 'v1.0')].filter(Boolean).join(';'), JPC_NO_OPEN: '1', JPC_DATA_DIR: path.join(dir, 'data') });
 const fake = (dir) => { const d = path.join(dir, 'fake'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'node.cmd'), '@echo FAKE NODE %*\r\n'); return d; };
-/** 直接读压缩包的目录：[文件名, 有没有标明是 UTF-8] */
-const entries = (file) => { const b = fs.readFileSync(file); let e = b.length - 22; while (b.readUInt32LE(e) !== 0x06054b50) e--; let p = b.readUInt32LE(e + 16); return Array.from({ length: b.readUInt16LE(e + 10) }, () => { const n = b.readUInt16LE(p + 28); const r = [b.toString('utf8', p + 46, p + 46 + n), (b.readUInt16LE(p + 8) & 0x800) !== 0]; p += 46 + n + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32); return r; }); };
 const line = (file) => ['/d', '/s', '/c', `""${file}""`];
 
 test('校验值不对的 Node.js 不会被打进去', () => {
@@ -37,6 +36,18 @@ test('项目放在中文路径里，也能取出官方压缩包里的东西', ()
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('包里少了文件、多了文件，都会报错', () => {
+  const dir = temp();
+  try {
+    const small = path.join(dir, 'node.exe'); fs.writeFileSync(small, 'x'); const app = path.join(dir, '旧盘核对器'); const out = path.join(dir, 'a.zip');
+    const make = (change) => { assemble({ node: small, license: small, dir: app }); change(); zip(app, out, 'Fastest'); };
+    make(() => {}); assert.ok(check(out) > 20);
+    make(() => fs.rmSync(path.join(app, 'src'), { recursive: true })); assert.throws(() => check(out), /src\/main\.mjs/);
+    make(() => fs.writeFileSync(path.join(app, 'web', 'app.js'), '')); assert.throws(() => check(out), /有 1 个文件[\s\S]*web\/app\.js/);
+    make(() => fs.writeFileSync(path.join(app, '多出来的.txt'), 'x')); assert.throws(() => check(out), /多出来的\.txt/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('包里没有 Node.js 时，用电脑上装的', () => {
   const dir = temp();
   try {
@@ -51,12 +62,9 @@ test('自带 Node.js 的压缩包：解压后双击就能核对，不用电脑�
   let child;
   try {
     const license = path.join(dir, 'LICENSE'); fs.writeFileSync(license, 'node license');
-    const out = path.join(dir, 'a.zip');
-    assemble({ node: process.execPath, license, dir: path.join(dir, '旧盘核对器') });
-    zip(path.join(dir, '旧盘核对器'), out, 'Fastest');
-    const list = entries(out);
-    for (const [name, utf8] of list) assert.ok(utf8 && name.startsWith('旧盘核对器/') && !name.includes('\\'), `别的解压软件会认不出：${name}`);
-    for (const f of [CMD, 'runtime/node.exe', 'src/main.mjs', 'web/index.html']) assert.ok(list.some(([n]) => n === `旧盘核对器/${f}`), f);
+    const out = READY || path.join(dir, 'a.zip');
+    if (!READY) { assemble({ node: process.execPath, license, dir: path.join(dir, '旧盘核对器') }); zip(path.join(dir, '旧盘核对器'), out, 'Fastest'); }
+    check(out);
     // 从网上下载的文件带着「来自互联网」的记号，用系统自带的解压
     const to = path.join(dir, '下载 & 解压 (1)');
     execFileSync(path.join(SYSTEM, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command', '$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; Expand-Archive -LiteralPath $env:A -DestinationPath $env:B'], { env: { ...bare(dir), A: out, B: to }, stdio: 'pipe' });

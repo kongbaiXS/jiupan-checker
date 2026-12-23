@@ -44,10 +44,15 @@ export function unpack(cache, name) {
   return { node: path.join(cache, name, 'node.exe'), license: path.join(cache, name, 'LICENSE') };
 }
 
-/** 把程序和 Node.js 摆到一个文件夹里 */
+/** 包里该有的程序文件，路径用正斜杠 */
+const parts = () => PARTS.flatMap((p) => (fs.statSync(path.join(HOME, p)).isDirectory()
+  ? fs.readdirSync(path.join(HOME, p), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(HOME, path.join(e.parentPath, e.name)).replaceAll('\\', '/'))
+  : [p]));
+
+/** 把程序和 Node.js 摆到一个文件夹里。逐个复制：在 GitHub 的电脑上用旧版 Node 打包时，cpSync 漏掉了整个文件夹，还不报错 */
 export function assemble({ node, license, dir }) {
   fs.rmSync(dir, { recursive: true, force: true });
-  for (const p of PARTS) fs.cpSync(path.join(HOME, p), path.join(dir, p), { recursive: true });
+  for (const p of parts()) { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.copyFileSync(path.join(HOME, p), path.join(dir, p)); }
   fs.mkdirSync(path.join(dir, 'runtime'));
   fs.copyFileSync(node, path.join(dir, 'runtime', 'node.exe'));
   fs.copyFileSync(license, path.join(dir, 'runtime', 'LICENSE'));
@@ -61,6 +66,30 @@ export function zip(dir, out, level = 'Optimal') {
   { env: { ...process.env, PACK_DIR: dir, PACK_OUT: out, PACK_LEVEL: level }, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
+/** 直接读压缩包的目录：[文件名, 有没有标明是 UTF-8, 原来的大小] */
+export function entries(file) {
+  const b = fs.readFileSync(file);
+  let e = b.length - 22; while (b.readUInt32LE(e) !== 0x06054b50) e--;
+  let p = b.readUInt32LE(e + 16);
+  return Array.from({ length: b.readUInt16LE(e + 10) }, () => {
+    const n = b.readUInt16LE(p + 28);
+    const r = [b.toString('utf8', p + 46, p + 46 + n), (b.readUInt16LE(p + 8) & 0x800) !== 0, b.readUInt32LE(p + 24)];
+    p += 46 + n + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
+    return r;
+  });
+}
+
+/** 包里的文件一个不能多、一个不能少，大小也要对 */
+export function check(file) {
+  const got = new Map(entries(file).map(([name, utf8, size]) => [name, utf8 ? size : -1]));
+  const want = new Map(parts().map((p) => [`旧盘核对器/${p}`, fs.statSync(path.join(HOME, p)).size]));
+  const wrong = [...want].filter(([n, s]) => got.get(n) !== s).map(([n]) => n);
+  for (const n of ['旧盘核对器/runtime/node.exe', '旧盘核对器/runtime/LICENSE']) { if (!(got.get(n) > 0)) wrong.push(n); want.set(n, 0); }
+  wrong.push(...[...got.keys()].filter((n) => !want.has(n)));
+  if (wrong.length) throw new Error(`打出来的包不对，有 ${wrong.length} 个文件缺了、多了或大小不同：\n  ${wrong.slice(0, 10).join('\n  ')}`);
+  return got.size;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dist = path.join(HOME, 'dist');
   const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: HOME, encoding: 'utf8' }).trim();
@@ -69,5 +98,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const out = path.join(dist, NAME);
   assemble({ ...await official(path.join(dist, 'node')), dir });
   zip(dir, out);
-  console.log(`打好了：${path.relative(HOME, out)}，${(fs.statSync(out).size / 1e6).toFixed(1)} MB\nSHA-256 ${sha256(out)}`);
+  console.log(`打好了：${path.relative(HOME, out)}，${check(out)} 个文件，${(fs.statSync(out).size / 1e6).toFixed(1)} MB\nSHA-256 ${sha256(out)}`);
 }

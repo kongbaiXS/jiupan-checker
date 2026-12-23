@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { assemble, sha256, verify, zip } from './pack.mjs';
+import { assemble, sha256, unpack, verify, zip } from './pack.mjs';
 
 const SYSTEM = path.join(process.env.SystemRoot, 'System32');
 const CMD = '旧盘核对器.cmd';
@@ -21,6 +21,17 @@ test('校验值不对的 Node.js 不会被打进去', () => {
     const f = path.join(dir, 'a.zip'); fs.writeFileSync(f, 'x');
     verify(f, sha256(f));
     assert.throws(() => verify(f, '0'.repeat(64)), /校验值不对/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('项目放在中文路径里，也能取出官方压缩包里的东西', () => {
+  const dir = temp();
+  try {
+    const cache = path.join(dir, '旧盘 核对'); const src = path.join(dir, 'node-v1-win-x64'); fs.mkdirSync(cache); fs.mkdirSync(src);
+    for (const f of ['node.exe', 'LICENSE', 'npm']) fs.writeFileSync(path.join(src, f), f);
+    zip(src, path.join(cache, 'node-v1-win-x64.zip'));
+    const r = unpack(cache, 'node-v1-win-x64');
+    assert.deepEqual([fs.readFileSync(r.node, 'utf8'), fs.readFileSync(r.license, 'utf8')], ['node.exe', 'LICENSE']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

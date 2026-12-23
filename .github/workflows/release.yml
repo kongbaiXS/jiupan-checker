@@ -1,0 +1,23 @@
+# 推送 v 开头的标签时，在 GitHub 的电脑上打包、测试，通过了才发布
+name: 发布
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 打包
+        run: npm run pack
+      - name: 用包里的 Node.js 测试
+        run: '& (Resolve-Path dist/node/*/node.exe).Path --disable-warning=ExperimentalWarning --test tools/pack.test.mjs'
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist/jiupan-checker-win-x64.zip --verify-tag --title $env:GITHUB_REF_NAME --notes-file .github/release-notes.md

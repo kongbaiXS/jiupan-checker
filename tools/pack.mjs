@@ -35,7 +35,12 @@ async function official(cache) {
     fs.renameSync(`${file}.part`, file);
   }
   verify(file, NODE.sha256);
-  execFileSync(path.join(SYSTEM, 'tar.exe'), ['-xf', file, '-C', cache, `${name}/node.exe`, `${name}/LICENSE`]);
+  return unpack(cache, name);
+}
+
+/** 取出 node.exe 和它的许可证。tar.exe 认不出参数里的中文路径，所以先进到文件夹里 */
+export function unpack(cache, name) {
+  execFileSync(path.join(SYSTEM, 'tar.exe'), ['-xf', `${name}.zip`, `${name}/node.exe`, `${name}/LICENSE`], { cwd: cache });
   return { node: path.join(cache, name, 'node.exe'), license: path.join(cache, name, 'LICENSE') };
 }
 

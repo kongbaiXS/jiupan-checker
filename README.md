@@ -4,7 +4,7 @@
 
 **清空旧硬盘之前，先查一遍：里面的东西，别处是不是都有了？**
 
-<sub>Windows 11 · 需要 Node.js · 解压就能用 · 不联网</sub>
+<sub>Windows 11 · 不用安装 · 解压就能用 · 不联网</sub>
 
 [下载](#下载) · [怎么用](#怎么用) · [注意事项](#注意事项) · [常见问题](#常见问题)
 
@@ -20,9 +20,9 @@
 
 ## 下载
 
-[点这里下载压缩包](https://github.com/kongbaiXS/jiupan-checker/archive/refs/heads/main.zip)，全部解压。
+[点这里下载压缩包](https://github.com/kongbaiXS/jiupan-checker/releases/latest/download/jiupan-checker-win-x64.zip)（约 40 MB），全部解压，不用装别的。
 
-要有 Windows 11 和 [Node.js](https://nodejs.org/zh-cn/download) 26.15 或更新的版本，别的不用装。
+里面自带官方的 Node.js，只给它自己用，不会装到系统里。电脑上已经有 Node.js 26.15 或更新的版本，也可以下[不带 Node.js 的小包](https://github.com/kongbaiXS/jiupan-checker/archive/refs/heads/main.zip)。
 
 ## 怎么用
 
@@ -67,7 +67,7 @@
 
 **靠得住吗？**
 
-有 176 条自动测试。真盘试过电脑自己的硬盘和一个 FAT32 的 U 盘：核对、来回复制、读到一半直接拔掉，没出现过错误的“可以清空”。
+有 179 条自动测试。真盘试过电脑自己的硬盘和一个 FAT32 的 U 盘：核对、来回复制、读到一半直接拔掉，没出现过错误的“可以清空”。
 
 还没在真盘上试过：exFAT、OneDrive 里只在云端的文件、克隆盘、FAT32 转成 NTFS、往盘里复制到一半时拔掉、盘连着但一直没反应。
 
@@ -79,4 +79,4 @@
 
 有问题或者建议，提 [Issue](https://github.com/kongbaiXS/jiupan-checker/issues)。
 
-想自己改也行，没有依赖，改完用 `npm test` 跑一遍测试，大约半分钟。
+想自己改也行，没有依赖。要先装 [Node.js](https://nodejs.org/zh-cn/download)，改完用 `npm test` 跑一遍测试，要一两分钟。`npm run pack` 会打出自带 Node.js 的压缩包。

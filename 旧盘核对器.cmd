@@ -1,8 +1,13 @@
 @echo off
 cd /d "%~dp0"
 if not exist "src\main.mjs" goto zip
+if exist "runtime\node.exe" goto bundled
 where node >nul 2>nul || (start "" "%~dp0web\need-node.html" & exit /b 1)
 node --no-warnings src\main.mjs
+goto done
+:bundled
+runtime\node.exe --no-warnings src\main.mjs
+:done
 if errorlevel 1 pause
 exit /b
 :zip

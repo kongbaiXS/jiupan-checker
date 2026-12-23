@@ -23,7 +23,7 @@ test('没解压就在压缩包里双击：用中文说要先解压', () => {
 
 test('旧版 Node 也能走到「版本太旧」那一步：启动时只用很早就有的选项', () => {
   const text = fs.readFileSync(path.join(HOME, CMD), 'utf8');
-  assert.deepEqual([...text.matchAll(/^node (.*)$/gm)].map((m) => m[1].trim()), ['--no-warnings src\\main.mjs']);
+  assert.deepEqual([...text.matchAll(/^(?:runtime\\)?node(?:\.exe)? (.*)$/gm)].map((m) => m[1].trim()), ['--no-warnings src\\main.mjs', '--no-warnings src\\main.mjs']);
   // 版本检查之前，main.mjs 只能用自带模块
   const main = fs.readFileSync(path.join(HOME, 'src', 'main.mjs'), 'utf8');
   for (const m of main.matchAll(/^import .* from '([^']+)'/gm)) assert.match(m[1], /^node:/);

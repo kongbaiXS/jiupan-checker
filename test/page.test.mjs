@@ -1,4 +1,4 @@
-// 原样运行 web/app.js，连着真的接口。防的是：页面显示的、点下去做的，和用户看到的不一致。
+// Runs web/app.js unchanged against the real interface. It guards against the page showing, or a click doing, something other than what the user sees.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { openTab, until, wait } from './dom.mjs';
 import { withWorld } from './fakes.mjs';
 
 const token = 'a'.repeat(64);
-const T = (name, fn, boot = {}) => test(`页面：${name}`, () => withWorld({ drives: { E: {}, F: {}, G: { fs: 'FAT32', usn: false } } }, async (w) => {
+const T = (name, fn, boot = {}) => test(`page: ${name}`, () => withWorld({ drives: { E: {}, F: {}, G: { fs: 'FAT32', usn: false } } }, async (w) => {
   const app = w.boot(boot);
   const copier = createCopier({ db: app.db, helper: w.helper, volumes: app.volumes, pool: app.pool, engine: app.engine, now: w.now, io: w.io });
   const s = await startServer({ db: app.db, engine: app.engine, copier, volumes: app.volumes, token, session: app.session, now: w.now, io: w.io });
@@ -21,10 +21,10 @@ const type = (el, v) => { el.value = v; el.fire('input'); };
 const inputs = (box) => box.all((e) => e.tag === 'input' && e.type === 'text');
 const banner = (tab) => tab.main.all((e) => /^verdict/.test(e.className))[0];
 
-T('改了路径，旧路径的计划再返回也点不亮「开始核对」', async ({ w, app, open }) => {
+T('after the path changes, a late plan for the old path can not enable “Start checking”', async ({ w, app, open }) => {
   w.write('E:\\旧照片\\a', 'a'); w.write('E:\\旧照片2\\b', 'b'); w.write('F:\\lib\\a', 'a');
   const tab = await open();
-  await until(() => tab.main.button('开始核对'));
+  await until(() => tab.main.button('Start checking'));
   const [cand, ref] = inputs(tab.main);
   let hold = true;
   tab.delay = async (p) => { while (p === '/api/plan' && hold) await wait(5); };
@@ -33,39 +33,39 @@ T('改了路径，旧路径的计划再返回也点不亮「开始核对」', as
   type(cand, 'E:\\旧照片2');
   hold = false;
   await wait(200);
-  assert.equal(tab.main.button('开始核对').disabled, true);
-  await until(() => !tab.main.button('开始核对').disabled);
-  tab.main.button('开始核对').click();
+  assert.equal(tab.main.button('Start checking').disabled, true);
+  await until(() => !tab.main.button('Start checking').disabled);
+  tab.main.button('Start checking').click();
   await until(() => app.engine.latest()?.status === 'concluded');
   assert.equal(app.engine.view().cand.path, 'E:\\旧照片2');
   await until(() => banner(tab));
-  assert.match(tab.main.textContent, /先别清空：有 1 个文件只在这里/);
+  assert.match(tab.main.textContent, /Don’t clear it yet: 1 file is only here/);
 });
 
-T('改了目标，不会复制到旧目标；取消后刚才的结果还在', async ({ w, app, copier, open }) => {
+T('after the destination changes nothing is copied to the old one; after cancelling, the last result is still there', async ({ w, app, copier, open }) => {
   w.write('E:\\old\\a', 'a'); w.mkdir('F:\\lib'); w.mkdir('F:\\备份');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const tab = await open();
-  await until(() => tab.main.button('把只在这里的文件复制出来'));
-  tab.main.button('把只在这里的文件复制出来').click();
+  await until(() => tab.main.button('Copy out the files that are only here'));
+  tab.main.button('Copy out the files that are only here').click();
   const [dest] = inputs(tab.dialog);
   type(dest, 'F:\\');
-  await until(() => !tab.dialog.button('开始复制').disabled);
+  await until(() => !tab.dialog.button('Start copying').disabled);
   type(dest, 'F:\\备份');
-  assert.equal(tab.dialog.button('开始复制').disabled, true);
-  await until(() => !tab.dialog.button('开始复制').disabled);
-  tab.dialog.button('开始复制').click();
-  await until(() => tab.main.button('加入参照，重新核对'));
-  assert.match(copier.view().destPath, /^F:\\备份\\从 old/);
-  tab.main.button('把只在这里的文件复制出来').click();
+  assert.equal(tab.dialog.button('Start copying').disabled, true);
+  await until(() => !tab.dialog.button('Start copying').disabled);
+  tab.dialog.button('Start copying').click();
+  await until(() => tab.main.button('Add as a reference and check again'));
+  assert.match(copier.view().destPath, /^F:\\备份\\Copied from old/);
+  tab.main.button('Copy out the files that are only here').click();
   type(inputs(tab.dialog)[0], 'F:\\');
-  await until(() => !tab.dialog.button('开始复制').disabled);
-  tab.dialog.button('取消').click();
+  await until(() => !tab.dialog.button('Start copying').disabled);
+  tab.dialog.button('Cancel').click();
   await wait(100);
-  assert.ok(tab.main.button('加入参照，重新核对'));
+  assert.ok(tab.main.button('Add as a reference and check again'));
 });
 
-T('绿色：断开、切到后台、不认识的结论，都不再显示', async ({ w, app, open }) => {
+T('green: gone when disconnected, when in the background, and for unknown results', async ({ w, app, open }) => {
   w.write('E:\\old\\s\\a', 'a'); w.write('F:\\lib\\a', 'a');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const tab = await open();
@@ -74,16 +74,16 @@ T('绿色：断开、切到后台、不认识的结论，都不再显示', async
   await until(() => greens() >= 3);
   tab.down = true;
   tab.document.hidden = true; tab.listeners.visibilitychange();
-  assert.equal(greens(), 0, '切走时马上变灰');
+  assert.equal(greens(), 0, 'turns gray at once when leaving');
   tab.document.hidden = false; tab.listeners.visibilitychange();
   await wait(50);
-  assert.equal(greens(), 0, '切回来，还没问到程序之前仍是灰的');
+  assert.equal(greens(), 0, 'stays gray after coming back until the program has answered');
   tab.down = false; tab.listeners.visibilitychange();
   await until(() => greens() >= 3);
   const real = app.engine.view;
   app.engine.view = () => ({ ...real(), verdict: 'SOMETHING_NEW' });
   await until(() => greens() === 0);
-  assert.match(tab.main.textContent, /不能确定/);
+  assert.match(tab.main.textContent, /Can’t be sure/);
   const now = Date.now;
   app.engine.view = real;
   await until(() => greens() >= 3);
@@ -91,179 +91,179 @@ T('绿色：断开、切到后台、不认识的结论，都不再显示', async
   try { Date.now = () => now() + 11_000; await until(() => greens() === 0 && !tab.offline.hidden); } finally { Date.now = now; }
 });
 
-T('照说的清空以后，那块盘上别的文件夹照样能当参照', async ({ w, app, open }) => {
+T('after clearing as told, other folders on that drive can still be references', async ({ w, app, open }) => {
   w.write('G:\\old\\a', 'a'); w.write('F:\\lib\\a', 'a'); w.write('G:\\keep\\a', 'a');
   await app.check({ cand: 'G:\\old', refs: ['F:\\lib'] });
   w.remove('G:\\old');
   await wait(20);
   const tab = await open();
-  await until(() => tab.nav.button('核对别的位置'));
-  tab.nav.button('核对别的位置').click();
+  await until(() => tab.nav.button('Check another place'));
+  tab.nav.button('Check another place').click();
   const [cand, ref] = inputs(tab.main);
   type(cand, 'F:\\lib'); type(ref, 'G:\\keep');
-  await until(() => !tab.main.button('开始核对').disabled);
-  tab.main.button('开始核对').click();
-  await until(() => /可以清空/.test(tab.main.textContent));
+  await until(() => !tab.main.button('Start checking').disabled);
+  tab.main.button('Start checking').click();
+  await until(() => /OK to clear/.test(tab.main.textContent));
 });
 
-T('插好盘以后，回到页面或点一下就重新检查', async ({ w, open }) => {
+T('after plugging the drive in, coming back to the page or one click checks the places again', async ({ w, open }) => {
   w.write('E:\\old\\a', 'a'); w.mkdir('F:\\lib');
   w.drives.get('F').online = false;
   const tab = await open();
-  await until(() => tab.main.button('开始核对'));
+  await until(() => tab.main.button('Start checking'));
   const [cand, ref] = inputs(tab.main);
   type(cand, 'E:\\old'); type(ref, 'F:\\lib');
-  await until(() => tab.main.button('再检查一次'));
+  await until(() => tab.main.button('Try again'));
   w.drives.get('F').online = true;
   tab.listeners.visibilitychange();
-  await until(() => !tab.main.button('开始核对').disabled);
+  await until(() => !tab.main.button('Start checking').disabled);
   w.drives.get('F').online = false;
   type(ref, 'F:\\lib');
-  await until(() => tab.main.button('再检查一次'));
+  await until(() => tab.main.button('Try again'));
   w.drives.get('F').online = true;
-  tab.main.button('再检查一次').click();
-  await until(() => !tab.main.button('开始核对').disabled);
+  tab.main.button('Try again').click();
+  await until(() => !tab.main.button('Start checking').disabled);
 });
 
-T('只有没能确认的文件时，复制按钮和提示说的是同一件事', async ({ w, app, open }) => {
+T('with only unconfirmed files, the copy button and the notice talk about the same thing', async ({ w, app, open }) => {
   w.write('E:\\old\\v.mp4', 'video'); w.write('F:\\lib\\v.mp4', 'video');
-  w.attr.set('F:\\lib\\v.mp4', 0x400020); // 参照那份仅在云端
+  w.attr.set('F:\\lib\\v.mp4', 0x400020); // The one in the reference is online only
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const tab = await open();
-  await until(() => tab.main.button('试着复制没能确认的文件'));
-  assert.equal(tab.main.button('把只在这里的文件复制出来'), undefined);
-  tab.main.button('试着复制没能确认的文件').click();
+  await until(() => tab.main.button('Try to copy the unconfirmed files'));
+  assert.equal(tab.main.button('Copy out the files that are only here'), undefined);
+  tab.main.button('Try to copy the unconfirmed files').click();
   type(inputs(tab.dialog)[0], 'F:\\');
-  await until(() => !tab.dialog.button('开始复制').disabled);
+  await until(() => !tab.dialog.button('Start copying').disabled);
   const box = tab.dialog.all((e) => e.tag === 'input' && e.type === 'checkbox')[0];
   assert.equal(box.checked, true);
   box.checked = false; box.fire('change');
-  await until(() => /有 1 个没能确认/.test(tab.dialog.textContent));
+  await until(() => /1 file couldn’t be confirmed/.test(tab.dialog.textContent));
 });
 
-T('复制到清空过的盘：说清楚是哪次核对，一点就能用', async ({ w, app, open }) => {
+T('copying to a drive that was cleared: says which check it was, and one click makes it usable', async ({ w, app, open }) => {
   w.write('G:\\a', 'a'); w.write('F:\\lib\\a', 'a'); w.write('E:\\old\\solo', 'solo');
   for (let i = 0; i < 3; i++) await app.check({ cand: 'G:\\', refs: ['F:\\lib'] });
   w.remove('G:\\a');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const tab = await open();
-  await until(() => tab.main.button('把只在这里的文件复制出来'));
-  tab.main.button('把只在这里的文件复制出来').click();
+  await until(() => tab.main.button('Copy out the files that are only here'));
+  tab.main.button('Copy out the files that are only here').click();
   type(inputs(tab.dialog)[0], 'G:\\');
-  await until(() => tab.dialog.button('我选的位置不会清空'));
-  tab.dialog.button('我选的位置不会清空').click();
-  await until(() => !tab.dialog.button('开始复制').disabled);
+  await until(() => tab.dialog.button('I won’t clear the place I picked'));
+  tab.dialog.button('I won’t clear the place I picked').click();
+  await until(() => !tab.dialog.button('Start copying').disabled);
 });
 
-T('参照里有以前核对过的内容：不勾选点不动，勾哪处就只放行哪处', async ({ w, app, open }) => {
+T('the reference holds things checked before: nothing happens without a tick, and only ticked places are let through', async ({ w, app, open }) => {
   for (const [d, n] of [['全家福', 1], ['旅行', 2], ['合同', 3]]) { w.write(`E:\\旧\\${d}\\${n}`, `内容${n}`); w.write(`F:\\备份\\${n}`, `内容${n}`); }
   await app.check({ cand: 'E:\\旧', refs: ['F:\\备份'] });
   w.mkdir('E:\\留着'); w.mkdir('E:\\要删的');
   for (const [d, to] of [['全家福', '留着'], ['旅行', '要删的'], ['合同', '要删的']]) fs.renameSync(w.path(`E:\\旧\\${d}`), w.path(`E:\\${to}\\${d}`));
   await app.check({ cand: 'F:\\备份', refs: ['E:\\'] });
   const tab = await open();
-  await until(() => tab.main.button('勾选的都会留在这里'));
+  await until(() => tab.main.button('The ticked ones will stay here'));
   const boxes = tab.main.all((e) => e.tag === 'input' && e.type === 'checkbox');
   const label = (b) => b.parent.textContent;
   assert.equal(boxes.length, 3);
-  const go = tab.main.button('勾选的都会留在这里');
+  const go = tab.main.button('The ticked ones will stay here');
   assert.equal(go.disabled, true);
   const box = boxes.find((b) => label(b).startsWith('E:\\留着\\全家福'));
-  assert.match(label(box), /直接放在这里的 1 个文件：1。.*核对 E:\\旧 时说过可以清空。/);
+  assert.match(label(box), /1 file directly in this folder: 1\. Called OK to clear when you checked E:\\旧 on /);
   box.checked = true; box.fire('change');
   assert.equal(go.disabled, false);
   go.click();
-  await until(() => tab.main.button('开始核对') && !tab.main.button('开始核对').disabled);
-  tab.main.button('开始核对').click();
-  await until(() => /先别清空：有 2 个文件只在这里/.test(tab.main.textContent));
+  await until(() => tab.main.button('Start checking') && !tab.main.button('Start checking').disabled);
+  tab.main.button('Start checking').click();
+  await until(() => /Don’t clear it yet: 2 files are only here/.test(tab.main.textContent));
   await until(() => tab.main.all((e) => e.tag === 'input' && e.type === 'checkbox').length === 2);
 });
 
-T('核对过的文件夹改了名：结果页说明跳过了它，答完能接着查', async ({ w, app, open }) => {
+T('a checked folder was renamed: the result page says it was skipped, and the check can go on after answering', async ({ w, app, open }) => {
   w.write('E:\\照片\\1', 'one'); w.write('F:\\备份\\1', 'one');
   await app.check({ cand: 'E:\\照片', refs: ['F:\\备份'] });
   fs.renameSync(w.path('E:\\照片'), w.path('E:\\相册'));
   await app.check({ cand: 'F:\\备份', refs: ['E:\\'] });
   const tab = await open();
-  const again = async () => { await until(() => tab.main.button('开始核对') && !tab.main.button('开始核对').disabled); tab.main.button('开始核对').click(); };
-  await until(() => tab.main.button('不会整个清空它'));
-  assert.match(tab.main.textContent, /E:\\相册 .*当时的位置是 E:\\照片，这次跳过它/);
-  tab.main.button('不会整个清空它').click();
+  const again = async () => { await until(() => tab.main.button('Start checking') && !tab.main.button('Start checking').disabled); tab.main.button('Start checking').click(); };
+  await until(() => tab.main.button('I won’t clear all of it'));
+  assert.match(tab.main.textContent, /E:\\相册, which is in the reference, .*it was at E:\\照片 then.*It is skipped this time/);
+  tab.main.button('I won’t clear all of it').click();
   await again();
   const tick = async (path) => {
-    await until(() => tab.main.button('勾选的都会留在这里'));
+    await until(() => tab.main.button('The ticked ones will stay here'));
     const [box] = tab.main.all((e) => e.tag === 'input' && e.type === 'checkbox');
     assert.ok(box.parent.textContent.startsWith(path), box.parent.textContent);
-    box.checked = true; box.fire('change'); tab.main.button('勾选的都会留在这里').click();
+    box.checked = true; box.fire('change'); tab.main.button('The ticked ones will stay here').click();
   };
   await tick('E:\\相册');
   await again();
-  await until(() => /可以清空/.test(banner(tab)?.textContent));
+  await until(() => /OK to clear/.test(banner(tab)?.textContent));
 });
 
-T('程序关掉以后再点开列表：说明原因，不是没反应', async ({ w, app, open }) => {
+T('opening a list after the program was closed: explains why instead of doing nothing', async ({ w, app, open }) => {
   w.write('E:\\old\\s\\a', 'a'); w.write('F:\\lib\\a', 'a');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const tab = await open();
-  await until(() => tab.main.all((e) => e.tag === 'summary' && /有副本/.test(e.textContent)).length === 1);
+  await until(() => tab.main.all((e) => e.tag === 'summary' && /Has a copy/.test(e.textContent)).length === 1);
   tab.down = true;
   tab.main.all((e) => e.tag === 'details')[0].open = true;
-  await until(() => /程序没有回应/.test(tab.main.textContent));
+  await until(() => /program isn’t responding/.test(tab.main.textContent));
   tab.down = false;
-  tab.main.button('再显示一些').click();
-  await until(() => /副本：F:\\lib\\a/.test(tab.main.textContent) && !/程序没有回应/.test(tab.main.textContent));
+  tab.main.button('Show more').click();
+  await until(() => /Copy: F:\\lib\\a/.test(tab.main.textContent) && !/program isn’t responding/.test(tab.main.textContent));
 });
 
 let hold = false;
-T('进行中的提示：只说还没找到，不说参照里没有；做完才列出跳过的位置', async ({ w, app, open }) => {
+T('while running: only says that nothing was found so far, not that the reference has none; skipped places are listed only at the end', async ({ w, app, open }) => {
   w.write('E:\\旧\\a', '同'); w.write('E:\\旧\\b', '有副本'); w.write('F:\\Recycled\\a', '同'); w.write('F:\\资料\\b', '有副本');
   hold = true;
   const done = app.check({ cand: 'E:\\旧', refs: ['F:\\'] });
   const tab = await open();
-  await until(() => /目前有 1 个文件，参照里没有找到能算作副本的。核对完会写明原因。/.test(tab.main.textContent));
-  assert.doesNotMatch(tab.main.textContent, /已确定/);
+  await until(() => /So far, 1 file had nothing in the reference that could count as a copy\. You’ll see why when the check is done\./.test(tab.main.textContent));
+  assert.doesNotMatch(tab.main.textContent, /for sure/);
   hold = false;
   await done;
-  await until(() => /先别清空/.test(banner(tab)?.textContent ?? ''));
-  await until(() => /参照里跳过/.test(tab.main.textContent));
-  assert.match(tab.main.textContent, /参照里跳过的位置（1）系统会自动清掉这些地方，所以里面的文件不算副本。F:\\Recycled/);
+  await until(() => /Don’t clear it yet/.test(banner(tab)?.textContent ?? ''));
+  await until(() => /Places in the reference that were skipped/.test(tab.main.textContent));
+  assert.match(tab.main.textContent, /Places in the reference that were skipped \(1\)Windows cleans these places up automatically, so files in them don’t count as copies\.F:\\Recycled/);
 }, { hooks: { afterRead: async () => { while (hold) await wait(5); } } });
 
-T('读不到大小和日期的文件，不写成 0 字节、1970 年', async ({ w, app, open }) => {
+T('files whose size and date can not be read are not shown as 0 bytes or 1970', async ({ w, app, open }) => {
   w.write('E:\\旧\\坏名字', 'x'); w.write('F:\\lib\\a', 'a');
   w.onCall = (op, p) => { if (op === 'lstat' && p === 'E:\\旧\\坏名字') throw Object.assign(new Error('x'), { code: 'ENOENT' }); };
   await app.check({ cand: 'E:\\旧', refs: ['F:\\lib'] });
   const tab = await open();
   const get = async (p) => (await globalThis.fetch(p, { headers: { 'X-Token': token } }));
-  await until(() => /没能确认/.test(banner(tab)?.textContent ?? ''));
+  await until(() => /couldn’t be confirmed/.test(banner(tab)?.textContent ?? ''));
   const { dir } = await (await get('/api/tree')).json();
   const { files } = await (await get(`/api/files?dir=${dir.id}&group=unsure&after=0`)).json();
-  assert.deepEqual([files.length, files[0].mtime, files[0].sizeText], [1, null, '大小没有统计']);
+  assert.deepEqual([files.length, files[0].mtime, files[0].sizeText], [1, null, 'Size not counted']);
   const csv = await (await get('/api/export?group=unsure')).text();
   assert.match(csv, /坏名字"?,"?"?,"?"?,/); assert.doesNotMatch(csv, /1970/);
 });
 
-T('只剩没复制完的文件时，不请人再复制一遍', async ({ w, app, open }) => {
-  w.write('E:\\旧\\片.mp4.未完成', 'x'); w.write('F:\\lib\\a', 'a');
+T('with only partly copied files left, nobody is asked to copy them again', async ({ w, app, open }) => {
+  w.write('E:\\旧\\片.mp4.unfinished-copy', 'x'); w.write('F:\\lib\\a', 'a');
   await app.check({ cand: 'E:\\旧', refs: ['F:\\lib'] });
   let tab = await open();
-  await until(() => /有 1 个没复制完的文件只在这里/.test(banner(tab)?.textContent ?? ''));
-  assert.ok(tab.main.button('导出清单')); assert.equal(tab.main.button('把只在这里的文件复制出来'), undefined);
+  await until(() => /1 partly copied file is only here/.test(banner(tab)?.textContent ?? ''));
+  assert.ok(tab.main.button('Export the list')); assert.equal(tab.main.button('Copy out the files that are only here'), undefined);
   tab.close();
   w.write('E:\\旧\\b', 'b');
   await app.check({ cand: 'E:\\旧', refs: ['F:\\lib'] });
   tab = await open();
-  await until(() => tab.main.button('把只在这里的文件复制出来'));
+  await until(() => tab.main.button('Copy out the files that are only here'));
 });
 
-T('检查位置迟迟没有回话：说明在等什么，回话后换成结果', async ({ w, open }) => {
+T('checking the places takes very long: says what it is waiting for, and shows the result once there is an answer', async ({ w, open }) => {
   w.write('E:\\旧\\a', 'a'); w.write('F:\\lib\\a', 'a');
   const tab = await open();
-  await until(() => tab.main.button('开始核对'));
+  await until(() => tab.main.button('Start checking'));
   let slow = true; tab.delay = async (p) => { while (p === '/api/plan' && slow) await wait(5); };
   const [cand, ref] = inputs(tab.main); type(cand, 'E:\\旧'); type(ref, 'F:\\lib');
-  await until(() => /正在检查这些位置/.test(tab.main.textContent));
+  await until(() => /Checking these places/.test(tab.main.textContent));
   slow = false;
-  await until(() => !tab.main.button('开始核对').disabled);
-  assert.doesNotMatch(tab.main.textContent, /正在检查这些位置/);
+  await until(() => !tab.main.button('Start checking').disabled);
+  assert.doesNotMatch(tab.main.textContent, /Checking these places/);
 });

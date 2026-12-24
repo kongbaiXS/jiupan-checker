@@ -1,4 +1,4 @@
-// 哪些位置能用、位置之间有没有重叠、磁盘有没有断开过。
+// Which places can be used, whether they overlap, and whether a disk was ever disconnected.
 import fs from 'node:fs';
 import { isPassing } from './walk.mjs';
 import { WATCH_GAP_MS, WATCH_MS } from './rules.mjs';
@@ -9,10 +9,10 @@ const BUS_OK = new Set([1, 3, 7, 8, 10, 11, 12, 13, 17, 19]);
 const FULL_ID = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const WEAK_ID = ['dev', 'size', 'mtimeNs'];
 const BIG = { bigint: true };
-// 从「属性」窗口复制的路径，开头会带一个看不见的方向符
+// Paths copied from the Properties window start with an invisible direction mark
 const LEAD = /^[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/;
 
-/** slowMs：一块盘多久没回应就不等了。休眠的机械硬盘转起来要好几秒，不能太短 */
+/** slowMs: how long to wait for a drive that doesn't answer. A sleeping hard disk takes several seconds to spin up, so this can't be too short */
 export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs = 15_000 }) {
   const byLetter = new Map();
   const watched = new Map(); // key -> {vol, dev, ino, lastOk, epoch, busy}
@@ -35,12 +35,12 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
         return out.join('\n');
       };
       if (names.length > 0 && (await pass()) === (await pass())) fields = FULL_ID;
-    } catch { /* 用较弱的身份 */ }
+    } catch { /* Fall back to the weaker identity */ }
     idCache.set(cacheKey, fields);
     return fields;
   }
 
-  const asked = new Map(); // 还没回应的询问。快坏的盘可能几分钟不返回，问过一次就不再叠加
+  const asked = new Map(); // Questions still unanswered. A failing disk may take minutes to reply, so it is asked once and no more questions pile up
   async function askDisk(v) {
     const id = `${v.letter}|${v.guid}`;
     if (!asked.has(id)) {
@@ -48,7 +48,7 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
         const st = await lstatDir(io, v, '');
         const vol = { ...v, dev: String(st.dev), ino: String(st.ino), key: `${v.guid}|${st.dev}` };
         return { dev: vol.dev, ino: vol.ino, key: vol.key, idFields: await probeIdFields(vol) };
-      })().catch(() => ({})).finally(() => asked.delete(id)); // 出错的是没插卡的读卡器等
+      })().catch(() => ({})).finally(() => asked.delete(id)); // Errors come from things like card readers with no card
       asked.set(id, { reply, by: performance.now() + slowMs });
     }
     const { reply, by } = asked.get(id);
@@ -74,22 +74,22 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
     return null;
   }
 
-  /** 检查一个位置能不能用，并解析成真实路径 */
+  /** Checks whether a place can be used and resolves its real path */
   async function admit(input) {
     let p = String(input ?? '').replace(/\//g, '\\').replace(LEAD, '');
     if (p.startsWith('"')) p = p.replace(/^"+/, '').replace(LEAD, '').replace(/"\s*$/, '');
     if (/^[A-Za-z]:\s*$/.test(p)) p = p.trim() + '\\';
     if (!/^[A-Za-z]:\\/.test(p)) return { ok: false, code: 'NOT_LOCAL' };
-    if (byLetter.get(p[0].toUpperCase())?.slow) return { ok: false, code: 'NO_ANSWER' }; // 再去读它，又要卡住
+    if (byLetter.get(p[0].toUpperCase())?.slow) return { ok: false, code: 'NO_ANSWER' }; // Reading it again would hang once more
     let real = null;
     for (const t of new Set([p, p.trimEnd()])) {
       const bare = t.length > 3 ? t.replace(/\\+$/, '') : t;
-      try { real = await io.promises.realpath(bare.length <= 3 ? `${bare[0]}:\\` : `\\\\?\\${bare}`); break; } catch { /* 试下一个 */ }
+      try { real = await io.promises.realpath(bare.length <= 3 ? `${bare[0]}:\\` : `\\\\?\\${bare}`); break; } catch { /* Try the next one */ }
     }
     if (real === null) return { ok: false, code: 'NOT_FOUND' };
     real = real.replace(/^\\\\\?\\(?=[A-Za-z]:\\)/, '');
     if (!/^[A-Za-z]:\\/.test(real)) return { ok: false, code: 'NOT_LOCAL' };
-    if (!byLetter.has(real[0].toUpperCase())) await refresh(); // 刚启动，或刚插上的盘
+    if (!byLetter.has(real[0].toUpperCase())) await refresh(); // Just started, or a drive was just plugged in
     const vol = byLetter.get(real[0].toUpperCase());
     const bad = usable(vol);
     if (bad) return { ok: false, code: bad };
@@ -111,7 +111,7 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
     }
   }
 
-  /** root 等于 place，或在它里面时，返回 place 现在的相对路径；不在里面返回 null。NTFS 上改过名也认得出。 */
+  /** If root equals place or is inside it, returns the current relative path of place; otherwise null. On NTFS renamed folders are recognised too. */
   async function whereIs(place, root) {
     if (root.vol.key !== place.key) return null;
     if (place.there && isSameOrInside(root.rel, place.rel)) return place.rel;
@@ -121,25 +121,25 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
       if (ino === place.ino) return rel;
       if (rel === '') return null;
       rel = rel.includes('\\') ? rel.slice(0, rel.lastIndexOf('\\')) : '';
-      try { ino = String((await lstatDir(io, root.vol, rel)).ino); } catch { ino = null; /* 路径比较仍然有效 */ }
+      try { ino = String((await lstatDir(io, root.vol, rel)).ino); } catch { ino = null; /* Comparing paths still works */ }
     }
   }
   const isWithin = async (root, place) => (await whereIs(place, root)) !== null;
 
   const placeOf = (root) => ({ key: root.vol.key, rel: root.rel, ino: root.ino, born: root.born, fs: root.vol.fs, path: root.real, there: true });
 
-  /** 原来的路径上还是不是它。改了名、删掉了、原名给了别的文件夹时返回 false */
+  /** Whether it is still the one at the original path. False when it was renamed, deleted, or its name was given to another folder */
   async function isThere(place, vol) {
     if (place.rel === '') return true;
     try {
       const st = await io.promises.lstat(toIo(vol, place.rel), BIG);
-      // FAT32 转成 NTFS 之后文件都还在，编号却全变了，只能按位置认
+      // After FAT32 is converted to NTFS the files are all there but every ID has changed, so only the place can tell
       if ((vol.fs === 'NTFS') !== (place.fs === 'NTFS')) return st.isDirectory();
       return st.isDirectory() && (vol.fs === 'NTFS' ? String(st.ino) === place.ino : bornKey(st.birthtimeNs) === bornKey(place.born));
     } catch { return false; }
   }
 
-  /** 把以前核对过的位置对应到现在插着的盘上。盘符可能变过，所以路径按现在的盘符重写，was 是当时的路径 */
+  /** Maps places checked before to the drives plugged in now. Drive letters may have changed, so paths are rewritten with the current letter; was is the path at the time */
   async function locate(places) {
     const out = [];
     for (const p of places) {
@@ -149,25 +149,25 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
     return out;
   }
 
-  /** root 在哪些打算清理的位置里。located 是 locate() 的结果 */
+  /** Which of the places due to be cleared root is in. located is the result of locate() */
   async function promisedBy(root, located) {
     const hit = [];
     for (const p of located) {
       const rel = await whereIs(p, root);
       if (rel === null) continue;
-      const path = toDisplay(root.vol, rel); // 按钮管的是整个这一层，所以显示的也是这一层，不是用户选的子文件夹
+      const path = toDisplay(root.vol, rel); // The button covers this whole level, so this level is shown, not the subfolder the user picked
       hit.push({ path, was: sameRel(p.was, path) ? null : p.was, date: p.date, runId: p.runId });
     }
     return hit;
   }
 
-  /** 供遍历参照时跳过候选和打算清理的位置 */
+  /** Used to skip the candidate and the places due to be cleared while walking the reference */
   function excludes(place, vol, rel, ino) {
     if (place.key !== vol.key) return false;
     return (place.there && sameRel(place.rel, rel)) || (place.fs === 'NTFS' && vol.fs === 'NTFS' && place.ino === ino);
   }
 
-  /** promises：打算清理的位置。clearedOn：在哪些卷上说过可以清空 */
+  /** promises: places due to be cleared. clearedOn: the volumes where something was called OK to clear */
   async function plan({ mode, cand, refs, promises: known = [], clearedOn = [] }) {
     await refresh();
     const promises = await locate(known);
@@ -192,7 +192,7 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
       }
       roots.push(root);
     }
-    // 互相包含的参照只留外层
+    // Of references that contain each other, only the outer one is kept
     const kept = [];
     for (const [i, r] of roots.entries()) {
       const covered = roots.some((o, j) => j !== i && o.vol.key === r.vol.key && isSameOrInside(r.rel, o.rel)
@@ -215,13 +215,13 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
     for (const p of promises.filter(onRefs)) {
       exclude.push(p);
       if (c.ok && excludes(p, c.root.vol, c.root.rel, c.root.ino)) continue;
-      // 改了名或挪走的不在这里问：扫描时才知道它现在在哪，结果页会说
+      // Renamed or moved ones aren't asked about here: where they are now only turns up while finding files, and the result page says so
       if (p.there && kept.some((r) => r.vol.key === p.key && isSameOrInside(p.rel, r.rel))) {
         notices.push({ code: 'PROMISED_INSIDE_REF', path: p.path, was: sameRel(p.was, p.path) ? null : p.was, date: p.date, runId: p.runId });
       }
     }
-    // 参照所在的卷 -> 以前在它上面说过可以清空时，它的编号。存储卡换一个读卡器，卷 GUID 会变，所以按序列号认；
-    // 克隆盘的序列号也相同，分不清，一样先拦下，由用户勾选
+    // Volume of the reference -> its number from when something on it was called OK to clear. A memory card gets a new volume GUID in another reader, so go by serial number;
+    // a clone has the same serial number and can't be told apart, so it is held back too until the user ticks it
     const serial = (k) => k.slice(k.indexOf('|') + 1);
     const sources = kept.map((r) => [r.vol.key, clearedOn.filter((k) => serial(k) === r.vol.dev)]);
     const vols = new Map([...(c.ok ? [c.root] : []), ...kept].map((r) => [r.vol.key, r.vol]));
@@ -266,7 +266,7 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
 
   function track(vol) {
     const w = watched.get(vol.key);
-    if (w && (w.vol.letter !== vol.letter || w.ino !== vol.ino)) { // 同一块盘换了盘符
+    if (w && (w.vol.letter !== vol.letter || w.ino !== vol.ino)) { // The same drive got another letter
       bump(vol.key);
       Object.assign(w, { vol, dev: vol.dev, ino: vol.ino, lastOk: now() });
     }
@@ -278,10 +278,10 @@ export function createVolumes({ helper, io = fs, now = Date.now, session, slowMs
 
   return {
     refresh, usable, admit, plan, isWithin, placeOf, locate, promisedBy, excludes, epochOf, track, tick,
-    /** 太久没查成。电脑刚睡醒、硬盘不回应时，检查还没返回，不能说它还在 */
+    /** Not confirmed for too long. When the PC has just woken up or the disk isn't responding, the check hasn't returned yet, so don't claim the drive is still there */
     isQuiet(key) { const w = watched.get(key); return !w || !(now() - w.lastOk <= WATCH_GAP_MS); },
     get: (letter) => byLetter.get(letter),
-    /** 盘还在不在。每次检查失败都会让旧的在线编号作废。 */
+    /** Whether the drive is still there. Every failed check voids the old online number. */
     async isOnline(key) { return watched.has(key) ? probe(key) : false; },
     watch(keys, onLost) {
       const l = { keys: new Set(keys), onLost };

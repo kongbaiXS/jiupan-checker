@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream';
 
 const fill = (w) => { for (const n of ['a', 'b', 's\\c', 's\\t\\d']) { w.write(`E:\\old\\${n}`, `data ${n}`); w.write(`F:\\lib\\${n}`, `data ${n}`); } };
 
-test('23 在线编号什么时候换', async () => {
+test('23 when the online number changes', async () => {
   await withWorld(EF, async (w) => {
     let t = 1e6;
     const v = createVolumes({ helper: w.helper, io: w.io, now: () => t, session: 's' });
@@ -20,7 +20,7 @@ test('23 在线编号什么时候换', async () => {
     assert.equal(await step(2_000), 1);
     w.drives.get('E').online = false; assert.equal(await step(2_000), 2);
     w.drives.get('E').online = true; assert.equal(await step(2_000), 2);
-    w.drives.get('E').serial = 5n; assert.equal(await step(2_000), 3, '同一个盘符换了盘');
+    w.drives.get('E').serial = 5n; assert.equal(await step(2_000), 3, 'same letter, different drive');
     assert.equal(v.stampOf(e.key, '-1'), 's:s:3');
     assert.equal(v.stampOf(e.key, '0'), 's:s:3');
     assert.equal(v.stampOf(e.key, '12'), 'u:12');
@@ -28,7 +28,7 @@ test('23 在线编号什么时候换', async () => {
   });
 });
 
-test('24b 助手乱回答时，一律当作没查到', async () => {
+test('24b nonsense replies from the helper all count as “couldn’t be looked up”', async () => {
   const run = async (answer) => {
     let spawns = 0;
     const h = startHelper({
@@ -56,7 +56,7 @@ test('24b 助手乱回答时，一律当作没查到', async () => {
   }
 });
 
-test('助手彻底停掉时，核对没有结论', async () => {
+test('no result when the helper stops for good', async () => {
   await withWorld(EF, async (w) => {
     fill(w);
     const app = w.boot();
@@ -64,6 +64,6 @@ test('助手彻底停掉时，核对没有结论', async () => {
     const p = await app.engine.makePlan({ mode: 'clean', cand: 'E:\\old', refs: ['F:\\lib'] });
     w.helper.gate = async () => { throw new RunError('HELPER_LOST'); };
     app.engine.start(p); await app.engine.idle();
-    assert.match(app.engine.view().detail, /分不清哪些文件仅在云端/);
+    assert.match(app.engine.view().detail, /no way to tell which files are online only/);
   });
 });

@@ -1,4 +1,4 @@
-// 一次核对：扫描 → 读取内容 → 逐对复核 → 重走候选 → 汇总。任何一步出问题都没有结论。
+// One check: find files → read contents → verify pairs → walk the candidates again → add up. If any step goes wrong there is no result.
 import fs from 'node:fs';
 import {
   FRESH_MS, NOTE_STATES, RunError, WITNESS_MAX, extOf, extReport, fileState, folderVerdict, isCloud, isFresh, isLeftover, otherOf, reusable,
@@ -8,29 +8,29 @@ import { gather } from './gather.mjs';
 import { bornKey, foldName, identOf, joinName, toDisplay, toIo } from './winpath.mjs';
 import { isPassing, walk } from './walk.mjs';
 
-// SQL 里写成 +side，是让 SQLite 按主键顺序翻页。不加的话它会选 side 的索引，每翻一页就把整张表重排一次。
+// +side in the SQL makes SQLite page through in primary-key order. Without it, it picks the index on side and sorts the whole table again for every page.
 const TX_ROWS = 2_000;
 const BATCH_FILES = 64;
 const BATCH_BYTES = 256 * 1024 * 1024;
 const PROVE_BATCH = 512;
-const MOVED_MAX = 12; // 结果页上最多列出几个文件夹让用户勾选
+const MOVED_MAX = 12; // The most folders listed for ticking on the result page
 const breathe = () => new Promise((r) => { setImmediate(r); });
 const hex = (sha) => Buffer.from(sha.buffer, sha.byteOffset, sha.byteLength).toString('hex');
 
 const NO_RIGHT = new Set(['EPERM', 'EACCES']);
 
-/** own：程序自己存数据的文件夹。temps：系统现在用的临时文件夹，用户可能改过位置 */
+/** own: the folder where the program keeps its data. temps: the temporary folders the system uses now, which the user may have moved */
 export function createEngine({ db, helper, volumes, pool, session, now = Date.now, hooks = {}, io = fs, own = null, temps = [] }) {
   let cur = null;
-  let unsaved = null; // 磁盘满了，连“失败”都没能记下来
-  let lastIds = [0, 0]; // 行号跨任务不重复：万一有旧任务的写入漏进来，也对不上新任务的行
+  let unsaved = null; // The disk was full, so not even the failure could be recorded
+  let lastIds = [0, 0]; // Row numbers never repeat across jobs: even if a write from an old job slips in, it won't match a row of the new one
   const { sql } = db;
 
-  // ---------- 说过“可以清空”的位置 ----------
+  // ---------- Places called OK to clear ----------
 
   const identity = (r) => r.cand_vol + (r.cand_fs === 'NTFS' ? `#${r.cand_ino}` : `:${bornKey(r.cand_born)}:${foldName(r.cand_rel)}`);
 
-  /** 按“清理旧盘”核对过的位置。同一个文件夹核对过几次只算一个，以最近一次为准。 */
+  /** Places checked with “Clear an old drive”. Several checks of the same folder count as one, and the latest one wins. */
   function places() {
     const by = new Map();
     for (const r of sql(`SELECT id, revoked, cand_vol, cand_rel, cand_ino, cand_fs, cand_born, as_of, roots FROM runs
@@ -44,10 +44,10 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     }
     return [...by.values()];
   }
-  /** 打算清理的位置，对应到现在插着的盘 */
+  /** The places due to be cleared, mapped to the drives plugged in now */
   const promised = () => volumes.locate(places().filter((p) => !p.revoked));
 
-  /** 用户说不会整个清空它。只解除对整个文件夹的拦截，里面说过可以清空的文件照样一个个拦着，等用户勾选 */
+  /** The user says it won't all be cleared. This only lifts the block on the folder as a whole; files inside that were called OK to clear stay blocked one by one until the user ticks them */
   function revoke(runId) {
     if (cur) throw new RunError('RUNNING');
     const same = places().find((p) => p.runIds.includes(runId));
@@ -57,12 +57,12 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
   const INSIDE = `(dir=? OR (? AND dir>=? AND dir<?))`;
   const insideOf = (m) => { const at = m.path.replace(/\\$/, ''); return [m.path, m.deep ? 1 : 0, `${at}\\`, `${at}]`]; };
 
-  /** 用户勾选：movedGroups 列出的这几处，他会保留。放行的是列出来的文件，而且只在列出来的位置上有效 */
+  /** The user ticked places listed by movedGroups as ones to keep. Only the listed files are let through, and only in the listed places */
   function keepMoved(keys) {
     if (cur) throw new RunError('RUNNING');
     const all = new Map(movedGroups().map((m) => [m.key, m]));
     const picked = keys.map((k) => all.get(k));
-    if (!picked.length || picked.includes(undefined)) throw new RunError('NOT_FOUND'); // 列表已经变了，不能猜
+    if (!picked.length || picked.includes(undefined)) throw new RunError('NOT_FOUND'); // The list has changed, so don't guess
     db.tx(() => {
       for (const m of picked) {
         sql(`INSERT OR IGNORE INTO spared(vol, fid, rel, born) SELECT vol, fid, substr(dir, 4) || iif(length(dir)>3, '\\', '') || name, born
@@ -72,7 +72,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
   }
 
   async function makePlan({ mode, cand, refs }) {
-    if (!cur) await volumes.tick(); // 电脑刚睡醒时，先把旧的在线编号作废，别等核对开始了才发现
+    if (!cur) await volumes.tick(); // If the PC has just woken up, void the old online numbers first instead of finding out after the check has started
     const all = places();
     const plan = await volumes.plan({
       mode, cand, refs, promises: all.filter((p) => !p.revoked), clearedOn: [...new Set(all.map((p) => p.key))],
@@ -84,7 +84,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     return plan;
   }
 
-  // ---------- 流程控制 ----------
+  // ---------- Flow control ----------
 
   function check(ctx) {
     if (ctx.stopping) throw new RunError('STOPPED');
@@ -92,7 +92,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     if (ctx.dead) throw ctx.dead;
   }
 
-  /** 同时做几件事。一件失败，其他的也停下，并等它们全部结束；否则它们会在后台接着写，混进下一次核对。 */
+  /** Does several things at once. If one fails, the others stop too and are waited for; otherwise they would keep writing in the background and leak into the next check. */
   async function together(ctx, jobs) {
     await Promise.all(jobs.map((j) => j.catch((e) => { if (!ctx.dead) { ctx.dead = e; pool.abort(); } })));
     check(ctx);
@@ -166,7 +166,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     unsaved = null;
     if (status !== 'concluded') {
       try {
-        // 失败时没有提醒过用户别动文件，所以不沿用。自己点停止的有提醒
+        // On failure the user was never told to leave the files alone, so nothing is reused. Clicking Stop does tell them
         if (status === 'failed') db.forgetWeak();
         sql('UPDATE runs SET status=?, fail_code=? WHERE id=?').run(status, code, ctx.id);
       } catch { unsaved = { id: ctx.id, status, fail_code: code }; }
@@ -186,7 +186,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
 
   const move = (ctx, current) => { ctx.lastMove = now(); if (current) ctx.p.current = current; };
 
-  // ---------- 1. 扫描 ----------
+  // ---------- 1. Find files ----------
 
   const addDir = (d) => sql('INSERT INTO dirs(id,side,root_ix,parent_id,name,rel,problem,seen) VALUES(?,?,?,?,?,?,?,?)')
     .run(d.id, d.side, d.ix, d.parentId, d.name, d.rel, d.problem ?? null, d.seen ?? 1);
@@ -201,7 +201,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       side, io, check: () => check(ctx), online: () => volumes.isOnline(root.vol.key),
       isExcluded: (vol, rel, ino) => {
         const p = hooks.noExclude ? null : ctx.plan.exclude.find((x) => volumes.excludes(x, vol, rel, ino));
-        // 核对过的文件夹改了名或挪了地方：同样整个跳过，结果页说明它现在在哪
+        // A checked folder was renamed or moved: still skip all of it, and the result page says where it is now
         if (p?.runId && !p.there) ctx.skipped.set(p.runId, { runId: p.runId, path: toDisplay(vol, rel), was: p.was, date: p.date });
         if (p) return true;
         const passing = isPassing(vol, rel) || ctx.plan.temps.some((x) => volumes.excludes(x, vol, rel, ino));
@@ -213,8 +213,8 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
   }
 
   /**
-   * 参照里的这个文件以前说过可以清空吗？是的话返回那条记录。
-   * 没有文件编号的盘上靠大小和时间认，连创建时间一起复制的两份分不清谁是谁；克隆盘和原盘也分不清。都先不算，由用户勾选留哪份。
+   * Was this file in the reference called OK to clear before? If so, returns that record.
+   * Drives without file IDs go by size and dates, so two files copied with their created time can't be told apart; nor can a clone and its original. None of them count until the user ticks which one stays.
    */
   function clearedBefore(ctx, disks, { vol }, dir, x) {
     const born = vol.fs === 'NTFS' ? '' : bornKey(dir.born);
@@ -268,7 +268,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
         if (x.type === 'dir') { move(ctx, toDisplay(root.vol, x.dir.rel)); continue; }
         if (x.type === 'dirProblem') { await needDir(x.dir, x.code); continue; }
         ctx.p.refFiles++;
-        if (isLeftover(x.name)) continue; // 复制到一半停下时留下的，不能当副本
+        if (isLeftover(x.name)) continue; // Left behind by a copy that stopped partway, so it can't serve as a copy
         const useful = x.kind === 'odd' || (x.kind === 'file' && ctx.candSizes.has(x.size));
         if (!useful) continue;
         const old = x.kind === 'file' ? clearedBefore(ctx, disks, root, x.dir, x) : null;
@@ -280,7 +280,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     }
     await flush();
 
-    // 候选里可能仅在云端的文件：先查标记，内容一律不碰
+    // Candidate files that may be online only: check the flag first and never touch the contents
     for (let after = 0; ;) {
       const part = sql(`SELECT e.id, e.name, d.rel FROM entries e JOIN dirs d ON d.id=e.dir_id
         WHERE e.id>? AND +e.side=0 AND e.kind='file' AND e.blocks=0 AND e.size>0 AND e.name_unsafe=0 ORDER BY e.id LIMIT 2000`).all(after);
@@ -300,7 +300,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     return n;
   }
 
-  // ---------- 2. 读取内容 ----------
+  // ---------- 2. Read contents ----------
 
   const rootOf = (ctx, side, ix) => (side === 0 ? ctx.plan.cand : ctx.plan.refs[ix]);
 
@@ -315,7 +315,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
 
   async function read(ctx) {
     ctx.readStart = now();
-    const groups = new Map(); // 物理硬盘 -> [{side, ix}]，候选在前
+    const groups = new Map(); // Physical disk -> [{side, ix}], candidates first
     const add = (side, ix) => {
       const d = rootOf(ctx, side, ix).vol.diskNo;
       if (!groups.has(d)) groups.set(d, []);
@@ -358,7 +358,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
   async function readBatch(ctx, root, side, batch, lane, cap, retry) {
     let left = batch.map((r) => ({ r, suspect: 0 }));
     const { key } = root.vol;
-    let idle = 0; // 连续几轮一个文件都没处理掉。坏盘每轮只能读完一个，那不算卡住
+    let idle = 0; // Rounds in a row without finishing a single file. A failing disk may manage only one per round, which doesn't count as stuck
     while (left.length) {
       const g = await gate(ctx, left.map(({ r }) => toIo(root.vol, joinName(r.rel, r.name))));
       const again = [];
@@ -405,7 +405,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     }
   }
 
-  // ---------- 3. 逐对复核 ----------
+  // ---------- 3. Verify pairs ----------
 
   async function prove(ctx) {
     ctx.asOf = now();
@@ -442,7 +442,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     const rootFor = (r) => (r.root_ix === undefined ? cand : refs[r.root_ix]);
     const setProof = (id, proof, witness = null, sameDisk = 0) => sql('UPDATE entries SET proof=?, witness_id=?, same_disk=? WHERE id=?').run(proof, witness, sameDisk, id);
     let left = batch;
-    let idle = 0; // 连续几轮毫无进展
+    let idle = 0; // Rounds in a row with no progress at all
     while (left.length) {
       let progress = false;
       const all = new Map();
@@ -477,7 +477,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
         check(ctx);
         const byId = new Map(cands.map((c) => [c.id, c]));
         const late = [];
-        const bad = new Set(); // 已经试过不行的副本，下一轮不再等它
+        const bad = new Set(); // Copies already tried without success; the next round doesn't wait for them
         for (const r of res) {
           for (const id of r.bad ?? []) bad.add(id);
           if (r.proof === 'ok') passed.push({ c: byId.get(r.id), w: g.wits.find((w) => w.id === r.witnessId) });
@@ -491,7 +491,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
         move(ctx);
       }));
       if (passed.length) {
-        // 锁放开之后再查一次：内容从读取到现在都没有被写过
+        // Check once more after the locks are released: nothing was written between reading and now
         const uniq = new Map();
         for (const { c, w } of passed) { uniq.set(c.id, c); uniq.set(w.id, w); }
         const list = [...uniq.values()];
@@ -514,7 +514,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     await breathe();
   }
 
-  // ---------- 4. 重走候选 ----------
+  // ---------- 4. Walk the candidates again ----------
 
   async function recheck(ctx) {
     ctx.p.filesDone = 0;
@@ -559,9 +559,9 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     await recheckWitnesses(ctx);
   }
 
-  /** 复核通过后，副本可能又被删掉或改写（比如参照正在自动同步）。下结论前把用到的副本全部再查一遍。 */
+  /** After verification a copy may still be deleted or rewritten (the reference may be syncing, for example). Before concluding, every copy used is checked once more. */
   async function recheckWitnesses(ctx) {
-    const users = new Map(); // 副本 -> 依赖它的候选
+    const users = new Map(); // Copy -> the candidates that rely on it
     for (const r of sql(`SELECT id, witness_id FROM entries WHERE side=0 AND proof='ok'`).iterate()) {
       if (users.has(r.witness_id)) users.get(r.witness_id).push(r.id); else users.set(r.witness_id, [r.id]);
     }
@@ -588,7 +588,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     }
   }
 
-  // ---------- 5. 汇总 ----------
+  // ---------- 5. Add up ----------
 
   async function conclude(ctx) {
     for (const [k] of ctx.epochs) await onlineOrLost(ctx, k);
@@ -601,15 +601,15 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       let seen2 = 0;
       const { cand } = ctx.plan;
       const disk = db.diskId(cand.vol.key);
-      // 同一张存储卡在别的读卡器里勾选过的，也要一起作废，所以按序列号找
+      // A tick given to the same memory card in another reader has to be voided too, so look it up by serial number
       const spared = sql('SELECT DISTINCT vol FROM spared').all().map((r) => r.vol).filter((v) => v.endsWith(`|${cand.vol.dev}`));
-      db.exec('DROP INDEX IF EXISTS e_state'); // 逐行改状态时不维护索引，改完一次建好，快很多
+      db.exec('DROP INDEX IF EXISTS e_state'); // No index upkeep while states change row by row; building it once at the end is much faster
       for (let after = 0; ;) {
         const page = sql(`SELECT id, dir_id, name, kind, size, attr, name_unsafe, hash_state, hash_code, sha, proof, witness_id, same_disk, recheck, seen
           FROM entries WHERE +side=0 AND id>? ORDER BY id LIMIT 10000`).all(after);
         if (!page.length) break;
         after = page.at(-1).id;
-        // 相邻的文件多半状态相同，合成一段一次写入
+        // Neighbouring files mostly share a state, so they are merged into ranges and written in one go
         let run = null;
         const flushRun = () => { if (run) sql('UPDATE entries SET state=?, reason=? WHERE id BETWEEN ? AND ? AND +side=0').run(run.state, run.reason, run.from, run.to); };
         for (const e of page) {
@@ -633,13 +633,13 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
         if (ctx.mode === 'clean') {
           sql(`INSERT OR REPLACE INTO cleared(disk, fid, run_id)
             SELECT ?, fid, ? FROM entries WHERE id BETWEEN ? AND ? AND +side=0 AND state='HAS_COPY'`).run(disk, ctx.id, page[0].id, after);
-          // 以前说会保留，现在又拿来问能不能清空：以这次为准，不管它现在在哪
+          // The user once said it would stay, but now asks whether it can be cleared: this time wins, wherever it is now
           for (const v of spared) sql(`DELETE FROM spared WHERE vol=? AND fid IN (SELECT fid FROM entries WHERE id BETWEEN ? AND ? AND +side=0 AND state='HAS_COPY')`).run(v, page[0].id, after);
         }
         check(ctx);
         await breathe();
       }
-      // 这次在参照里亲眼见到的、勾选过的那几份，和候选不是同一个文件，仍然算保留
+      // Ticked files seen in the reference during this very check are not the same files as the candidates, so they still count as kept
       for (const s of ctx.mode === 'clean' ? ctx.stay : []) sql('INSERT OR IGNORE INTO spared(vol, fid, rel, born) VALUES(?,?,?,?)').run(...s);
       db.exec('CREATE INDEX e_state ON entries(side, state, id)');
       let root = null;
@@ -660,7 +660,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
           .run(c.total, c.verified, c.only, c.notes, otherOf(c), c.dirProblems, c.sameDisk, c.bytesOnly, v, d.id);
         if (i % 5000 === 0) { check(ctx); await breathe(); }
       }
-      // 对账：两种独立的数法必须一致
+      // Cross-check: two independent ways of counting have to agree
       const one = (q) => Object.values(sql(q).get())[0];
       const bad = !root || seen2 !== ctx.recheckEntries || dirs.filter((d) => d.seen === 2).length !== ctx.recheckDirs
         || root.total !== rows || rows !== one('SELECT count(*) FROM entries WHERE side=0')
@@ -677,12 +677,12 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       const { verdict, ...counts } = root;
       sql(`UPDATE runs SET status='concluded', as_of=?, concluded_at=?, totals=?, verdict=?, epochs=?, skipped=? WHERE id=?`)
         .run(ctx.asOf, now(), JSON.stringify({ ...counts, refGaps: gaps, leftovers: one(`SELECT count(*) FROM entries WHERE +side=0 AND reason='LEFTOVER'`) }), verdict, JSON.stringify(ctx.epochs), JSON.stringify({ folders: [...ctx.skipped.values()], passed: [...ctx.passed].slice(0, 20) }), ctx.id);
-      // 没有改动记录（USN）的盘，指纹只用来接着做没做完的核对。有了结论就作废，下次从头读
+      // On drives without a change journal (USN), fingerprints only serve to carry on an unfinished check. Once there is a result they are voided, and the next check reads from the start
       db.forgetWeak();
     });
   }
 
-  // ---------- 查看结果 ----------
+  // ---------- Viewing results ----------
 
   function latest() {
     const run = sql('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get();
@@ -693,7 +693,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
     if (!run) return false;
     return isFresh({ ...run, epochs: run.epochs ? JSON.parse(run.epochs) : null }, {
       now: now(), session, isLatest: latest()?.id === run.id && !cur,
-      epochOf: (k) => (volumes.isQuiet(k) ? null : volumes.epochOf(k)), // 太久没查到盘，也不算数
+      epochOf: (k) => (volumes.isQuiet(k) ? null : volumes.epochOf(k)), // When the drive hasn't been confirmed for too long, it doesn't count either
     });
   }
 
@@ -775,7 +775,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       .map((d) => ({ path: `${letter}:\\${d.rel}`, code: d.problem }));
   }
 
-  /** 参照里整个跳过的、核对过后改了名的文件夹。用户已经说过不会清空的，不再列 */
+  /** Folders in the reference that were skipped whole because they were renamed after a check. Those the user said won't be cleared are no longer listed */
   function skippedNow(run) {
     const open = new Set(places().filter((p) => !p.revoked).flatMap((p) => p.runIds));
     return JSON.parse(run.skipped).folders.filter((s) => open.has(s.runId));
@@ -792,13 +792,13 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       UNION ALL SELECT * FROM (SELECT e.root_ix, d.rel, e.name FROM entries e JOIN dirs d ON d.id=e.dir_id WHERE e.side=1 AND (e.kind='odd' OR e.hash_state IS NOT 'ok') LIMIT 20)`).all()
       .map((g) => `${roots.refs[g.root_ix].path[0]}:\\${g.name ? joinName(g.rel, g.name) : g.rel}`);
     const cloud = groups.find((g) => g.code === 'CLOUD_ONLY') ?? { count: 0, bytes: 0 };
-    const asks = ['KEEP', 'UNSURE'].includes(run.verdict); // 都有副本时，跳过了什么不影响结论
+    const asks = ['KEEP', 'UNSURE'].includes(run.verdict); // When everything has a copy, what was skipped doesn't change the result
     return { exts, groups, dirProblems: dirProblems(200), passed: asks ? JSON.parse(run.skipped).passed : [], skipped: asks ? skippedNow(run) : [], moved: asks ? movedGroups() : [], refGaps: { count: JSON.parse(run.totals).refGaps, samples: gaps }, cloud: { count: cloud.count, bytes: cloud.bytes } };
   }
 
   /**
-   * 参照里碰到的、以前说过可以清空的文件，按现在所在的文件夹分组。用户勾选哪一组，就只放行哪一组，
-   * 所以每组都要写清楚是哪个文件夹、包不包括子文件夹、有几个。key 里带着最近这次核对的编号，列表变了就对不上。
+   * Files in the reference that were called OK to clear before, grouped by the folder they are in now. Only the groups the user ticks are let through,
+   * so each one has to say which folder it is, whether subfolders are included and how many files there are. The key carries the number of the latest check, so it no longer matches once the list changes.
    */
   function movedGroups() {
     const now_ = latest()?.id;
@@ -825,7 +825,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
       const roots = JSON.parse(r.roots);
       const counts = r.totals ? JSON.parse(r.totals) : null;
       const fresh = freshness(r);
-      // 过期的写当时是什么情况，不写“已经过期”，不然看不出哪几个文件夹当时都有副本
+      // An expired one says what it was back then, not “expired”, or you couldn't tell which folders all had copies
       const title = r.status === 'concluded' && !fresh ? rowLabel({ mode: r.mode, verdict: r.verdict, fresh, counts }).label
         : headline({ mode: r.mode, status: r.status, verdict: r.verdict, fresh, counts, asOf: r.as_of, refGaps: 0, failCode: r.fail_code }).title;
       return {
@@ -838,7 +838,7 @@ export function createEngine({ db, helper, volumes, pool, session, now = Date.no
   return {
     makePlan, start, stop, view, tree, files, summary, dirProblems, history, revoke, keepMoved, promised, latest, needResult,
     get running() { return cur !== null; },
-    /** 等当前核对结束（测试和退出时用） */
+    /** Waits for the current check to end (used by tests and on exit) */
     async idle() { await cur?.done; },
   };
 }

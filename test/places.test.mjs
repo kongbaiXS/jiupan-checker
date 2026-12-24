@@ -8,7 +8,7 @@ const three = { drives: { E: {}, F: {}, G: {} } };
 const T = (name, fn, opts = three) => test(name, () => withWorld(opts, fn));
 const codes = (l) => l.map((p) => p.code);
 
-T('8 参照等于候选、在候选里、大小写不同、经 junction', async (w) => {
+T('8 the reference equals the candidate, is inside it, differs in case, or goes through a junction', async (w) => {
   w.mkdir('E:\\old\\in'); w.mkdir('F:\\x'); w.junction('F:\\x\\j', 'E:\\old');
   const { engine } = w.boot();
   for (const ref of ['E:\\old', 'E:\\old\\in', 'e:\\OLD', '"E:\\old\\"', 'E:/old/in/', 'F:\\x\\j', 'F:\\x\\j\\in']) {
@@ -20,7 +20,7 @@ T('8 参照等于候选、在候选里、大小写不同、经 junction', async 
   assert.deepEqual(codes(p.problems), ['REF_INSIDE_CAND']);
 });
 
-T('32 互为副本：上次打算清理的位置不能当参照', async (w) => {
+T('32 mutual copies: a place that was going to be cleared last time can not be a reference', async (w) => {
   w.write('E:\\A\\f', 'data'); w.write('F:\\B\\f', 'data'); w.write('E:\\A\\solo', 'solo'); w.write('F:\\B\\solo', 'solo');
   const app = w.boot();
   assert.equal((await app.check({ cand: 'E:\\A', refs: ['F:\\B'] })).view.verdict, 'CLEAR');
@@ -28,21 +28,21 @@ T('32 互为副本：上次打算清理的位置不能当参照', async (w) => {
   assert.deepEqual((await back(['E:\\A'])).problems, ['REF_PROMISED']);
   const up = await back(['E:\\']);
   assert.ok(codes(up.plan.notices).includes('PROMISED_INSIDE_REF'));
-  assert.equal(up.view.counts.only, 2, '只在 A 里的副本不算');
+  assert.equal(up.view.counts.only, 2, 'copies that are only in A do not count');
   app.engine.revoke(up.view.id);
   fs.renameSync(w.path('E:\\A'), w.path('E:\\renamed')); w.mkdir('E:\\renamed\\deep');
-  assert.deepEqual((await back(['E:\\'])).view.counts.only, 2, '改名后遍历时也跳过');
-  for (const ref of ['E:\\renamed', 'E:\\renamed\\deep']) assert.deepEqual((await back([ref])).problems, ['REF_PROMISED'], '改名后仍认得出');
+  assert.deepEqual((await back(['E:\\'])).view.counts.only, 2, 'also skipped while walking after being renamed');
+  for (const ref of ['E:\\renamed', 'E:\\renamed\\deep']) assert.deepEqual((await back([ref])).problems, ['REF_PROMISED'], 'still recognised after being renamed');
   const first = app.engine.history().find((h) => h.cand === 'E:\\A');
   assert.equal(first.promised, true);
   app.engine.revoke(first.id);
   const r = await back(['E:\\renamed']);
-  assert.equal(r.view.verdict, 'KEEP', '不会整个清空，不等于里面说过可以清空的都留着');
+  assert.equal(r.view.verdict, 'KEEP', 'not clearing all of it does not mean everything called OK to clear stays');
   app.engine.revoke(r.view.id); app.engine.keepMoved(app.engine.summary().moved.map((m) => m.key));
   assert.equal((await back(['E:\\renamed'])).view.verdict, 'CLEAR');
 });
 
-T('33 三个位置绕一圈也拦得住，结论是 KEEP 也一样', async (w) => {
+T('33 a circle of three places is stopped too, even when the result is KEEP', async (w) => {
   for (const p of ['E:\\A', 'F:\\B', 'G:\\C']) w.write(`${p}\\f`, 'data');
   w.write('E:\\A\\only', 'only in A');
   const app = w.boot();
@@ -51,17 +51,17 @@ T('33 三个位置绕一圈也拦得住，结论是 KEEP 也一样', async (w) =
   assert.deepEqual((await app.check({ cand: 'G:\\C', refs: ['E:\\A'] })).problems, ['REF_PROMISED']);
   assert.deepEqual((await app.check({ cand: 'G:\\C', refs: ['E:\\A'], mode: 'backup' })).problems, ['REF_PROMISED']);
   await app.close();
-  assert.deepEqual((await w.boot().check({ cand: 'G:\\C', refs: ['E:\\A'] })).problems, ['REF_PROMISED'], '重启后仍记得');
+  assert.deepEqual((await w.boot().check({ cand: 'G:\\C', refs: ['E:\\A'] })).problems, ['REF_PROMISED'], 'still remembered after a restart');
 });
 
-T('检查备份不会把位置记成打算清理', async (w) => {
+T('checking a backup does not mark the place as due to be cleared', async (w) => {
   w.write('E:\\A\\f', 'data'); w.write('F:\\B\\f', 'data');
   const app = w.boot();
-  assert.equal((await app.check({ cand: 'E:\\A', refs: ['F:\\B'], mode: 'backup' })).view.title, '都备份好了');
+  assert.equal((await app.check({ cand: 'E:\\A', refs: ['F:\\B'], mode: 'backup' })).view.title, 'Everything is backed up');
   assert.equal((await app.check({ cand: 'F:\\B', refs: ['E:\\A'], mode: 'backup' })).view.verdict, 'CLEAR');
 });
 
-T('嵌套和重复的参照只留外层', async (w) => {
+T('of nested and repeated references only the outer one is kept', async (w) => {
   w.mkdir('E:\\A'); w.mkdir('F:\\B\\in');
   const { engine } = w.boot();
   const p = await engine.makePlan({ mode: 'clean', cand: 'E:\\A', refs: ['F:\\B\\in', 'F:\\B', 'f:\\b', 'F:\\B\\in'] });
@@ -70,7 +70,7 @@ T('嵌套和重复的参照只留外层', async (w) => {
   assert.deepEqual(codes((await engine.makePlan({ mode: 'clean', cand: 'E:\\A', refs: [] })).problems), ['NO_REF']);
 });
 
-T('35 不支持的位置', async (w) => {
+T('35 unsupported places', async (w) => {
   w.mkdir('E:\\ok'); w.write('E:\\file', 'x'); w.mkdir('E:\\$RECYCLE.BIN\\S-1');
   const { engine } = w.boot();
   const ask = async (cand) => codes((await engine.makePlan({ mode: 'clean', cand, refs: ['E:\\ok'] })).problems.filter((p) => p.where === 'cand'))[0];
@@ -85,7 +85,7 @@ T('35 不支持的位置', async (w) => {
   }
 }, { drives: { E: {}, H: { diskNo: -1 }, I: { bus: 14 }, J: { bus: 15 }, K: { bus: 16 }, L: { fs: 'ReFS' }, M: { bus: -1 } } });
 
-T('提示：同一块硬盘、OneDrive、需要重读', async (w) => {
+T('notices: same disk, OneDrive, has to be read again', async (w) => {
   w.mkdir('E:\\OneDrive - Me\\p'); w.mkdir('E:\\k'); w.mkdir('F:\\l');
   const p = await w.boot().engine.makePlan({ mode: 'clean', cand: 'E:\\OneDrive - Me\\p', refs: ['E:\\k', 'F:\\l'] });
   assert.deepEqual(codes(p.notices).sort(), ['ONEDRIVE', 'REREAD', 'SAME_DISK']);

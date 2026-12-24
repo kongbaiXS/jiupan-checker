@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withWorld, EF } from './fakes.mjs';
 
-test('47 30 万个文件：汇总和翻页够快', { timeout: 120_000 }, async () => {
+test('47 300,000 files: adding up and paging are fast enough', { timeout: 120_000 }, async () => {
   await withWorld(EF, async (w) => {
     w.write('E:\\old\\seed', 'seed'); w.write('F:\\lib\\seed', 'seed');
     let t = 0;
     const N = 300_000;
     const app = w.boot({ hooks: {
       beforeConclude: (ctx) => {
-        // 用一条 SQL 造数据，指纹就是补零到 32 位的编号
+        // Makes the data with a single SQL statement; a fingerprint is just the number padded with zeros to 32 digits
         const nums = `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<${N - 1})`;
         const sha = `CAST(printf('%032d', i) AS BLOB)`;
         app.db.exec(`BEGIN;
@@ -34,17 +34,17 @@ test('47 30 万个文件：汇总和翻页够快', { timeout: 120_000 }, async (
     const view = app.engine.view();
     assert.equal(view.status, 'concluded', view.detail);
     assert.equal(view.counts.only, N / 10);
-    assert.equal(app.db.sql(`SELECT count(*) n FROM entries WHERE side=0 AND (state='HAS_COPY')=(id>=1000 AND (id-1000)%10=0)`).get().n, 0, '每一行的状态都要对');
-    assert.equal(app.db.sql('SELECT count(*) n FROM cleared WHERE run_id=?').get(view.id).n, N * 0.9 + 1, '每个说过可以清空的文件都记下了');
+    assert.equal(app.db.sql(`SELECT count(*) n FROM entries WHERE side=0 AND (state='HAS_COPY')=(id>=1000 AND (id-1000)%10=0)`).get().n, 0, 'every row needs the right state');
+    assert.equal(app.db.sql('SELECT count(*) n FROM cleared WHERE run_id=?').get(view.id).n, N * 0.9 + 1, 'every file called OK to clear was recorded');
     const time = (f) => { const s = performance.now(); f(); return Math.round(performance.now() - s); };
     const e = app.engine;
     const root = view.rootDir;
     const cost = {
-      汇总: Math.round(sum), 树: time(() => e.tree(root)), 只在这里: time(() => e.files({ dir: root, group: 'only' })), 没确认: time(() => e.files({ dir: root, group: 'unsure' })),
-      子文件夹: time(() => e.files({ dir: 3500, group: 'copied' })), 翻到后面: time(() => e.files({ dir: root, group: 'copied', after: 250_000 })), 统计: time(() => e.summary()),
+      sum: Math.round(sum), tree: time(() => e.tree(root)), only: time(() => e.files({ dir: root, group: 'only' })), unsure: time(() => e.files({ dir: root, group: 'unsure' })),
+      subfolder: time(() => e.files({ dir: 3500, group: 'copied' })), laterPage: time(() => e.files({ dir: root, group: 'copied', after: 250_000 })), summary: time(() => e.summary()),
     };
     console.log(cost);
-    assert.ok(cost.汇总 < 20_000); // 单独跑约 13 秒。全套同时跑时会慢一些
-    for (const k of ['树', '只在这里', '没确认', '子文件夹', '翻到后面']) assert.ok(cost[k] < 200, `${k} ${cost[k]} 毫秒`);
+    assert.ok(cost.sum < 20_000); // About 13 seconds on its own, somewhat slower when the whole suite runs at once
+    for (const k of ['tree', 'only', 'unsure', 'subfolder', 'laterPage']) assert.ok(cost[k] < 200, `${k} ${cost[k]} ms`);
   });
 });

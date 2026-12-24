@@ -4,9 +4,9 @@ import { fork } from 'node:child_process';
 import { withWorld, EF } from './fakes.mjs';
 import { oracle } from './oracle.mjs';
 
-test('37 随机时刻强杀 20 次，重启后没有半个结论', async () => {
+test('37 killed at random moments 20 times: never half a result after restarting', async () => {
   let killedMidway = 0;
-  let calls = 0; // 先完整做一次，数出一共读写多少次
+  let calls = 0; // One full run first, to count the disk accesses
   const one = (i) => withWorld(EF, async (w) => {
     for (let k = 0; k < 150; k++) { w.write(`E:\\old\\d${k % 7}\\${k}`, `v${k}`); if (k % 10) w.write(`F:\\lib\\${k}`, `v${k}`); }
     const at = i === 0 ? 'end' : i <= 3 ? 'sum' : 1 + Math.floor(Math.random() * 0.98 * calls);
@@ -14,7 +14,7 @@ test('37 随机时刻强杀 20 次，重启后没有半个结论', async () => {
     let done = false;
     child.on('message', (m) => { done = true; if (i === 0) calls = m; });
     await new Promise((res) => { child.on('exit', res); });
-    assert.equal(done, i === 0, `第 ${i} 次，终止在 ${at}`);
+    assert.equal(done, i === 0, `run ${i}, stopped at ${at} ${at}`);
     const app = w.boot();
     const run = app.engine.latest();
     if (run && !done) { assert.notEqual(run.status, 'running'); if (run.status === 'stopped') { killedMidway++; assert.equal(run.verdict, null); assert.equal(app.engine.view().tone, 'gray'); } }
@@ -26,5 +26,5 @@ test('37 随机时刻强杀 20 次，重启后没有半个结论', async () => {
   let next = 1;
   await Promise.all(Array.from({ length: 5 }, async () => { while (next <= 20) await one(next++); }));
   console.log({ killedMidway });
-  assert.ok(killedMidway >= 15, `只有 ${killedMidway} 次杀在中途`);
+  assert.ok(killedMidway >= 15, `only ${killedMidway} were killed partway`);
 });

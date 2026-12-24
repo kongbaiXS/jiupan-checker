@@ -1,4 +1,4 @@
-// 找茬时发现过的漏洞，每个留一条测试，防止再犯。
+// Holes found during fault-finding, one test each, so that they never come back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const codes = (l) => l.map((x) => x.code);
 const NOUSN = { drives: { E: { fs: 'exFAT', usn: false }, F: { fs: 'exFAT', usn: false } } };
 
-/** 可以控制每个任务怎么跑的线程池。before 在任务开始前执行 */
+/** A thread pool where each task can be controlled. before runs before a task starts */
 function slowPool(w, before) {
   let gen = 0;
   const lanes = new Map();
@@ -38,7 +38,7 @@ function slowPool(w, before) {
   };
 }
 
-T('一路读取失败时，另一路马上停，不会混进下一次核对', async (w) => {
+T('when reading fails on one side the other stops at once and never leaks into the next check', async (w) => {
   for (let i = 0; i < 40; i++) { w.write(`E:\\bad\\${i}`, `bad ${100 + i}`); w.write(`E:\\next\\${i}`, `new ${100 + i}`); w.write(`F:\\lib\\${i}`, `lib ${100 + i}`); }
   let refReads = 0;
   const app = w.boot({ pool: slowPool(w, async (kind, t) => {
@@ -50,16 +50,16 @@ T('一路读取失败时，另一路马上停，不会混进下一次核对', as
   assert.equal((await app.check({ cand: 'E:\\bad', refs: ['F:\\lib'] })).view.status, 'failed');
   const n = refReads;
   await wait(60);
-  assert.equal(refReads, n, '失败后还在后台读');
+  assert.equal(refReads, n, 'still reading in the background after a failure');
   const ids = app.db.sql('SELECT max(id) m FROM entries').get().m;
   const r = await app.check({ cand: 'E:\\next', refs: ['F:\\lib'] });
   assert.equal(r.view.counts.only, 40);
-  assert.ok(app.db.sql('SELECT min(id) m FROM entries').get().m > ids, '行号不能重复使用');
+  assert.ok(app.db.sql('SELECT min(id) m FROM entries').get().m > ids, 'row numbers must never be reused');
 }, NOUSN);
 
-T('没有 USN 的盘：有了结论后，下一次从头读', async (w) => {
+T('drives without USN: after a result, the next check reads from the start', async (w) => {
   w.write('E:\\old\\box.hc', 'AAAA'); w.write('F:\\lib\\box.hc', 'AAAA');
-  w.patchStat = (p, st) => { if (p === 'E:\\old\\box.hc') { st.mtimeNs = 1n; st.ctimeNs = 1n; } }; // 加密容器：改了内容，时间不变
+  w.patchStat = (p, st) => { if (p === 'E:\\old\\box.hc') { st.mtimeNs = 1n; st.ctimeNs = 1n; } }; // An encrypted container: the contents change, the times don't
   const app = w.boot();
   assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] })).view.verdict, 'CLEAR');
   fs.writeFileSync(w.path('E:\\old\\box.hc'), 'BBBB');
@@ -67,7 +67,7 @@ T('没有 USN 的盘：有了结论后，下一次从头读', async (w) => {
 }, NOUSN);
 
 for (const type of ['exFAT', 'FAT32']) {
-  T(`${type} 上打算清理的文件夹改了名，里面的文件仍不算副本`, async (w) => {
+  T(`${type} drive: a folder due to be cleared is renamed, and its files still are not copies`, async (w) => {
     w.write('E:\\旧照片\\1.jpg', 'one'); w.write('E:\\其他\\x', 'x'); w.write('F:\\备份\\1.jpg', 'one');
     const app = w.boot();
     const first = await app.check({ cand: 'E:\\旧照片', refs: ['F:\\备份'] });
@@ -75,7 +75,7 @@ for (const type of ['exFAT', 'FAT32']) {
     fs.renameSync(w.path('E:\\旧照片'), w.path('E:\\可删'));
     const back = async (ref) => { const r = await app.check({ cand: 'F:\\备份', refs: [ref] }); app.engine.revoke(r.view.id); return r.view.verdict; };
     for (const ref of ['E:\\', 'E:\\可删']) assert.equal(await back(ref), 'KEEP', ref);
-    w.mkdir('E:\\旧照片'); // 原来的名字被一个新文件夹占了
+    w.mkdir('E:\\旧照片'); // A new folder took the old name
     assert.equal(await back('E:\\'), 'KEEP');
     const [m] = app.engine.summary().moved;
     assert.deepEqual([m.path, m.was, m.count], ['E:\\可删', 'E:\\旧照片', 1]);
@@ -84,7 +84,7 @@ for (const type of ['exFAT', 'FAT32']) {
   }, { drives: { E: { fs: type, usn: false }, F: {} } });
 }
 
-T('存储卡换了读卡器，卷 GUID 和盘符都变了，仍认得出', async (w) => {
+T('a memory card in another reader, with a new volume GUID and letter, is still recognised', async (w) => {
   w.write('E:\\DCIM\\1.jpg', 'one'); w.write('F:\\照片\\1.jpg', 'one');
   const app = w.boot();
   assert.equal((await app.check({ cand: 'E:\\DCIM', refs: ['F:\\照片'] })).view.verdict, 'CLEAR');
@@ -93,13 +93,13 @@ T('存储卡换了读卡器，卷 GUID 和盘符都变了，仍认得出', async
   assert.equal(app.engine.summary().moved[0].path, 'H:\\DCIM');
 }, { drives: { E: { fs: 'exFAT', usn: false }, F: {} } });
 
-T('克隆盘的序列号相同，但两块都插着时不会认错', async (w) => {
+T('cloned drives share a serial number, but are not mixed up when both are plugged in', async (w) => {
   w.write('E:\\old\\a', 'a'); w.write('F:\\old\\a', 'a');
   const app = w.boot();
   for (let i = 0; i < 2; i++) assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\old'] })).view.verdict, 'CLEAR');
 }, { drives: { E: { serial: 7n }, F: { serial: 7n } } });
 
-T('同一块盘换了盘符，不用重启程序', async (w) => {
+T('the same drive gets another letter, without restarting the program', async (w) => {
   w.write('E:\\old\\a', 'a'); w.write('F:\\lib\\a', 'a');
   const app = w.boot();
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
@@ -108,7 +108,7 @@ T('同一块盘换了盘符，不用重启程序', async (w) => {
   assert.equal((await app.check({ cand: 'G:\\old', refs: ['F:\\lib'] })).view.verdict, 'CLEAR');
 });
 
-T('老系统、Mac、Linux 的回收站和系统盘上的旧系统文件夹不算副本', async (w) => {
+T('the recycle bins of old Windows, macOS and Linux, and old system folders on the system drive, are not copies', async (w) => {
   w.write('E:\\old\\a', 'data'); w.write('F:\\x', 'x'); w.write('C:\\x', 'x');
   const app = w.boot();
   for (const p of ['F:\\RECYCLER\\S-1', 'F:\\Recycled', 'F:\\.Trashes\\501', 'F:\\.Trash-1000\\files', 'C:\\Windows.old\\Users', 'C:\\Windows.old.000', 'C:\\$WINDOWS.~BT']) {
@@ -118,15 +118,15 @@ T('老系统、Mac、Linux 的回收站和系统盘上的旧系统文件夹不�
     w.remove(p);
   }
   w.write('F:\\资料\\Windows.old\\a', 'data');
-  assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\'] })).view.verdict, 'CLEAR', '只看盘的根目录');
+  assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\'] })).view.verdict, 'CLEAR', 'only the root of the drive matters');
 }, { drives: { C: {}, E: {}, F: {} } });
 
-T('从「属性」窗口复制的路径，开头有看不见的字符', async (w) => {
+T('a path copied from the Properties window starts with an invisible character', async (w) => {
   w.mkdir('E:\\old'); w.mkdir('F:\\lib');
   for (const p of ['\u202aE:\\old', '"\u202aE:\\old"', ' \u202aE:\\old']) assert.equal((await w.boot({ dbFile: ':memory:' }).engine.makePlan({ mode: 'clean', cand: p, refs: ['F:\\lib'] })).ok, true);
 });
 
-T('硬盘不回应时，绿色马上失效，不等检查返回', async (w) => {
+T('when the disk stops responding, green goes at once without waiting for the check to return', async (w) => {
   w.write('E:\\old\\a', 'a'); w.write('F:\\lib\\a', 'a');
   const app = w.boot();
   assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] })).view.fresh, true);
@@ -134,13 +134,13 @@ T('硬盘不回应时，绿色马上失效，不等检查返回', async (w) => {
   assert.equal(app.engine.view().fresh, false);
 });
 
-T('每个坏文件要读 12 秒，25 个也能走完', async (w) => {
+T('bad files that take 12 seconds each still get finished, even 25 of them', async (w) => {
   for (let i = 0; i < 60; i++) { w.write(`E:\\old\\${i}`, `x${100 + i}`); w.write(`F:\\lib\\${i}`, `x${100 + i}`); }
   let keys = [];
   const app = w.boot({ pool: slowPool(w, async (kind, t) => {
     if (kind !== 'hash' || !t.path.includes('fake-E') || !(w.now() - t.gateAt <= 10_000) || Number(t.path.split('\\').at(-1)) >= 25) return;
     w.clockSkew += 12_000;
-    for (const k of keys) await app.volumes.isOnline(k); // 真实的 12 秒里会有好几次心跳。靠定时器补，电脑一忙就赶不上
+    for (const k of keys) await app.volumes.isOnline(k); // In 12 real seconds there are several heartbeats. A timer would fall behind on a busy PC
     return { r: 'unreadable', code: 'EIO' };
   }) });
   const plan = await app.engine.makePlan({ mode: 'clean', cand: 'E:\\old', refs: ['F:\\lib'] });
@@ -150,7 +150,7 @@ T('每个坏文件要读 12 秒，25 个也能走完', async (w) => {
   assert.deepEqual([r.view.verdict, r.view.counts.verified], ['UNSURE', 35]);
 });
 
-T('前面几份副本正被占用时，用后面空闲的那份', async (w) => {
+T('when the first few copies are in use, a free one further down is used', async (w) => {
   w.write('E:\\old\\a', 'same'); w.write('E:\\old\\b', 'same');
   for (const d of [1, 2, 3, 4]) w.write(`F:\\lib\\${d}\\a`, 'same');
   const fds = [1, 2, 3].map((d) => fs.openSync(w.path(`F:\\lib\\${d}\\a`), 'r'));
@@ -162,13 +162,13 @@ T('前面几份副本正被占用时，用后面空闲的那份', async (w) => {
   assert.equal(r.view.verdict, 'CLEAR', r.view.detail);
 });
 
-T('程序自己的记录文件夹在候选里：算附注，不挡路', async (w) => {
+T('the data folder of the program itself inside the candidate: counts as another item and does not get in the way', async (w) => {
   w.write('E:\\me\\a', 'a'); w.write('F:\\lib\\a', 'a'); w.write('E:\\me\\.jiupan-checker\\data.db', 'busy');
   const r = await w.boot({ own: 'E:\\me\\.jiupan-checker' }).check({ cand: 'E:\\me', refs: ['F:\\lib'] });
   assert.deepEqual([r.view.verdict, r.view.counts.notes], ['EXCEPT', 1]);
 });
 
-T('没有权限的文件不算磁盘出错', async (w) => {
+T('files without permission are not counted as disk errors', async (w) => {
   for (let i = 0; i < 12; i++) { w.write(`E:\\old\\${i}`, `${10 + i}`); w.write(`F:\\lib\\${i}`, `${10 + i}`); }
   let seen = null;
   w.onCall = (op, p) => { if (op === 'open' && p.startsWith('E:')) throw err(Number(p.split('\\').at(-1)) < 9 ? 'EPERM' : 'EIO'); };
@@ -176,20 +176,20 @@ T('没有权限的文件不算磁盘出错', async (w) => {
   assert.deepEqual(seen, [3, 0]);
 });
 
-test('名字坏掉的文件夹，说的是改名字，不是磁盘坏了', () => {
+test('for a folder with a broken name the advice is to rename it, not that the disk is failing', () => {
   assert.equal(fileState({ kind: 'odd', name: 'x\uFFFD', size: 0, nameUnsafe: true, seen: 2 }).state, 'NAME_UNSAFE');
 });
 
-test('数据文件坏了会提醒，用户点过「知道了」才消失', () => withWorld(EF, (w) => {
+test('a damaged data file is reported until the user clicks “Got it”', () => withWorld(EF, (w) => {
   const file = `${w.root}\\x.db`;
   fs.writeFileSync(file, 'garbage '.repeat(2000));
   let db = openDb(file, { session: 'a' });
   assert.ok(db.lostAt() > 0); db.close();
   db = openDb(file, { session: 'b' });
-  assert.ok(db.lostAt() > 0, '重启后还在'); db.forgetLost(); assert.equal(db.lostAt(), null); db.close();
+  assert.ok(db.lostAt() > 0, 'still there after a restart'); db.forgetLost(); assert.equal(db.lostAt(), null); db.close();
 }));
 
-test('助手重启后会重新阻止睡眠', async () => {
+test('after the helper restarts, sleep is blocked again', async () => {
   const got = [];
   const kids = [];
   const spawnFn = () => {
@@ -208,15 +208,15 @@ test('助手重启后会重新阻止睡眠', async () => {
   assert.deepEqual(got, [['K1', 'G'], ['K1', 'G', 'K0']]);
 });
 
-// ---------- 复制 ----------
+// ---------- Copying ----------
 
-const C = (name, fn, opts = { drives: { E: {}, F: {}, G: { fs: 'FAT32', usn: false } } }) => T(`复制：${name}`, async (w) => {
+const C = (name, fn, opts = { drives: { E: {}, F: {}, G: { fs: 'FAT32', usn: false } } }) => T(`copy: ${name}`, async (w) => {
   const app = w.boot();
   const copier = createCopier({ db: app.db, helper: w.helper, volumes: app.volumes, pool: app.pool, engine: app.engine, now: w.now, io: w.io });
   await fn(w, app, copier);
 }, opts);
 
-C('正在复制时，另一个页面的计划顶不掉它', async (w, app, copier) => {
+C('while copying, a plan from another page can not push it aside', async (w, app, copier) => {
   for (let i = 0; i < 20; i++) w.write(`E:\\old\\${i}`, `${i}`); w.mkdir('F:\\lib');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const a = await copier.plan({ dest: 'F:\\lib' });
@@ -226,7 +226,7 @@ C('正在复制时，另一个页面的计划顶不掉它', async (w, app, copie
   const slow = copier.plan({ dest: 'F:\\' });
   const ask = w.helper.gate;
   let release; const hold = new Promise((r) => { release = r; });
-  w.helper.gate = async (x) => { await hold; return ask(x); }; // 让复制停在半路
+  w.helper.gate = async (x) => { await hold; return ask(x); }; // Makes the copy stop halfway
   copier.start(a.copyId);
   go();
   await assert.rejects(slow, { code: 'COPYING' });
@@ -236,10 +236,10 @@ C('正在复制时，另一个页面的计划顶不掉它', async (w, app, copie
   await copier.idle();
   assert.equal(copier.view().done, 20);
   await copier.plan({ dest: 'F:\\' });
-  assert.equal(copier.view().done, 20, '只是看看别的位置，刚才的结果还在');
+  assert.equal(copier.view().done, 20, 'only looking at other places keeps the last result');
 });
 
-C('等标记时点停止，也马上停，并留下清单', async (w, app, copier) => {
+C('Stop works at once even while waiting for flags, and a list is still left', async (w, app, copier) => {
   w.write('E:\\old\\a', 'a'); w.mkdir('F:\\lib');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   const gate = w.helper.gate;
@@ -248,11 +248,11 @@ C('等标记时点停止，也马上停，并留下清单', async (w, app, copie
   copier.start(p.copyId); await copier.idle();
   const v = copier.view();
   assert.deepEqual([v.status, v.done], ['stopped', 0]);
-  assert.deepEqual(fs.readdirSync(w.path(v.destPath)), ['复制清单.csv']);
-  assert.match(String(w.read(`${v.destPath}\\复制清单.csv`)), /复制到一半停了，不算数/);
+  assert.deepEqual(fs.readdirSync(w.path(v.destPath)), ['Copy list.csv']);
+  assert.match(String(w.read(`${v.destPath}\\Copy list.csv`)), /Copying stopped partway, so it doesn’t count/);
 });
 
-C('FAT32 放不下的大文件，结果和清单里都说清楚', async (w, app, copier) => {
+C('FAT32 can not hold big files: both the result and the list say so', async (w, app, copier) => {
   w.write('E:\\old\\big', 'x'); w.write('E:\\old\\small', 'yy'); w.mkdir('F:\\lib');
   await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] });
   app.db.exec(`UPDATE entries SET size=5000000000 WHERE name='big'`);
@@ -260,17 +260,17 @@ C('FAT32 放不下的大文件，结果和清单里都说清楚', async (w, app,
   assert.deepEqual([p.ok, codes(p.notices)], [true, ['TOO_BIG']]);
   copier.start(p.copyId); await copier.idle();
   const v = copier.view();
-  assert.equal(v.title, '1 个文件复制好了，内容核对一致，另有 1 个达到 4 GB，没有复制');
-  assert.match(String(w.read(`${v.destPath}\\复制清单.csv`)), /old\\big".*FAT32 放不下/);
+  assert.equal(v.title, '1 file copied, contents verified. 1 more is 4 GB or larger and wasn’t copied');
+  assert.match(String(w.read(`${v.destPath}\\Copy list.csv`)), /old\\big".*FAT32 can’t hold/);
   app.db.exec(`DELETE FROM entries WHERE name='small'`);
   assert.deepEqual(codes((await copier.plan({ dest: 'G:\\' })).problems), ['TOO_BIG']);
 });
 
-C('名字用满 255 个字，和很老的日期', async (w, app, copier) => {
+C('names that use all 255 characters, and very old dates', async (w, app, copier) => {
   const long = `${'长'.repeat(249)}😀.txt`;
   w.write(`E:\\${'夹'.repeat(240)}\\${long}`, 'data'); w.mkdir('F:\\lib');
   await app.check({ cand: `E:\\${'夹'.repeat(240)}`, refs: ['F:\\lib'] });
-  w.patchStat = (p, st) => { if (p.startsWith('E:')) st.mtimeMs = 4155517696000n; }; // Node 眼里的 1965 年
+  w.patchStat = (p, st) => { if (p.startsWith('E:')) st.mtimeMs = 4155517696000n; }; // 1965 as Node sees it
   const p = await copier.plan({ dest: 'F:\\lib' });
   copier.start(p.copyId); await copier.idle();
   const v = copier.view();

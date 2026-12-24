@@ -1,8 +1,8 @@
-// 全部判定都在这里。只有 HAS_COPY 算有副本，其他任何状态（包括以后新增的）都会挡住「可以清空」。
+// Every verdict is decided here. Only HAS_COPY counts as having a copy; any other state, including ones added later, blocks “OK to clear”.
 
 export const CLOUD_MASK = 0x441000; // RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
-export const EXLOCK = 0x10000000; // libuv 的 UV_FS_O_EXLOCK，Node 没有公开
-export const SEQ = 0x20; // 顺序读提示
+export const EXLOCK = 0x10000000; // libuv's UV_FS_O_EXLOCK, which Node doesn't expose
+export const SEQ = 0x20; // A hint that reading is sequential
 export const GATE_TTL = 10_000;
 export const REF_HASH_MAX_AGE = 24 * 3600_000;
 export const CAND_HASH_MAX_AGE = 30 * 24 * 3600_000;
@@ -23,7 +23,7 @@ export const VERDICTS = ['INCOMPLETE', 'KEEP', 'UNSURE', 'EMPTY', 'EXCEPT', 'CLE
 const JUNK_NAMES = new Set(['desktop.ini', 'thumbs.db', 'ehthumbs.db', '.ds_store']);
 const JUNK_MAX = 1024 * 1024;
 
-/** 会让整次核对没有结论的错误 */
+/** Errors that leave the whole check without a result */
 export class RunError extends Error {
   constructor(code, message) {
     super(message ?? code);
@@ -35,7 +35,7 @@ export function isCloud(attr) {
   return attr !== null && attr !== undefined && (attr & CLOUD_MASK) !== 0;
 }
 
-/** 以前算过的指纹能不能沿用 */
+/** Whether a fingerprint worked out earlier can be reused */
 export function reusable(row, { ident, stamp, side, now }) {
   if (!row || !stamp) return false;
   if (row.ident !== ident || row.stamp !== stamp) return false;
@@ -44,11 +44,11 @@ export function reusable(row, { ident, stamp, side, now }) {
   return age <= (side === 1 ? REF_HASH_MAX_AGE : CAND_HASH_MAX_AGE);
 }
 
-/** 本程序复制到一半停下时留下的文件 */
-export const isLeftover = (name) => /\.未完成[2-9]?$/.test(name);
+/** Files left behind when this program stopped copying partway. Versions up to 1.1.0 named them “.未完成” */
+export const isLeftover = (name) => /\.(unfinished-copy|未完成)[2-9]?$/.test(name);
 
 /**
- * 一个候选文件的最终状态。
+ * The final state of one candidate file.
  * f: { kind, name, size, nameUnsafe, recheck, seen, attr, hashState, hashCode,
  *      sizeInRef, refUnread, matched, proof }
  */
@@ -85,7 +85,7 @@ function rawState(f) {
   return is('PENDING');
 }
 
-/** 没能确认的数量只用减法得到，程序没预料到的状态会自动落在这里 */
+/** The unconfirmed number only ever comes from subtraction, so states the program never foresaw end up here by themselves */
 export function otherOf(c) {
   return c.total - c.verified - c.only - c.notes;
 }
@@ -103,13 +103,13 @@ export function folderVerdict(c, runOk) {
 }
 
 /**
- * 结论现在还作不作数。
- * run: { status, revoked, session, concluded_at, epochs }；ctx: { now, session, isLatest, epochOf }
+ * Whether a result still stands.
+ * run: { status, revoked, session, concluded_at, epochs }; ctx: { now, session, isLatest, epochOf }
  */
 export function isFresh(run, ctx) {
   if (!run || run.status !== 'concluded' || run.revoked) return false;
   if (run.session !== ctx.session || ctx.isLatest !== true) return false;
-  const age = ctx.now - run.concluded_at; // 下结论前已经把候选和用到的副本又查过一遍
+  const age = ctx.now - run.concluded_at; // Candidates and the copies used were all checked once more just before the result
   if (!(age >= 0 && age <= FRESH_MS)) return false;
   if (!Array.isArray(run.epochs) || run.epochs.length === 0) return false;
   return run.epochs.every(([key, epoch]) => ctx.epochOf(key) === epoch);
@@ -120,7 +120,7 @@ export function extOf(name) {
   return i > 0 && i < name.length - 1 ? name.slice(i + 1).toLowerCase() : '';
 }
 
-/** rows: [{ext, state, n}]，只含普通文件 */
+/** rows: [{ext, state, n}], regular files only */
 export function extReport(rows) {
   const by = new Map();
   for (const { ext, state, n } of rows) {

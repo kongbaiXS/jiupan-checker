@@ -1,4 +1,4 @@
-// 把只在这里的文件复制到用户选的位置。只往自己新建的文件夹里写，不覆盖，不改原文件。
+// Copies the files that are only here to a place the user picks. Writes only into a folder it created itself, never overwrites, never changes the originals.
 import fs from 'node:fs';
 import { RunError, isCloud } from './rules.mjs';
 import { copyFailText, copyTitle } from './texts.mjs';
@@ -11,16 +11,16 @@ const MAYBE = `('ONLY_HERE','JUNK','UNPROVEN','IN_USE','CHANGED','UNREADABLE')`;
 const two = (n) => String(n).padStart(2, '0');
 
 const csv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-/** Node 会把 1970 年以前的时间读成 2038 年以后，也写不回去。这种日期不保留，免得写成错的 */
+/** Node reads dates before 1970 as after 2038 and can't write them back either. Such dates aren't kept, so that none is written wrong */
 const knownTime = (ms) => (ms > 0 && ms < 2 ** 31 * 1000 ? ms : null);
 export const csvLine = (cells) => `${cells.map(csv).join(',')}\r\n`;
 
 export function createCopier({ db, helper, volumes, pool, engine, now = Date.now, io = fs }) {
   const { sql } = db;
-  let job = null; // 最近一次真正开始过的复制
-  let planned = null; // 还没开始的计划，不影响正在看的结果
+  let job = null; // The latest copy that really started
+  let planned = null; // A plan not started yet; it doesn't affect the result being viewed
   let seq = 0;
-  const half = (n) => Math.floor(n / 2); // bytesDone 里每个文件算两遍：写一遍，重读一遍
+  const half = (n) => Math.floor(n / 2); // Each file counts twice in bytesDone: once written, once read back
 
   async function plan({ dest, includeUnsure = false }) {
     if (job?.status === 'running') throw new RunError('COPYING');
@@ -55,12 +55,12 @@ export function createCopier({ db, helper, volumes, pool, engine, now = Date.now
     let folder = null;
     if (to.ok) {
       const d = new Date(now());
-      const base = lastName(run.cand_rel) || roots.cand.label || `${roots.cand.path[0]}盘`;
-      const safe = clip(base, 120).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || '旧盘';
-      folder = `从 ${safe} 复制 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+      const base = lastName(run.cand_rel) || roots.cand.label || `drive ${roots.cand.path[0]}`;
+      const safe = clip(base, 120).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'old drive';
+      folder = `Copied from ${safe} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
     }
     const ok = problems.length === 0;
-    if (job?.status === 'running') throw new RunError('COPYING'); // 算计划的时候，另一个页面可能已经开始复制
+    if (job?.status === 'running') throw new RunError('COPYING'); // Another page may have started copying while the plan was being worked out
     planned = {
       id: ++seq, status: 'planned', at: now(), runId: run.id, ok, cand: cand.root, dest: to.root, folder, where, limit,
       total: n, skipped, bytesTotal: b, done: 0, failed: 0, bytesDone: 0, destPath: null, code: null, stopping: false, refs: roots.refs.map((r) => r.path),
@@ -99,7 +99,7 @@ export function createCopier({ db, helper, volumes, pool, engine, now = Date.now
       j.code = e.code ?? 'UNKNOWN';
       if (process.env.JPC_DEBUG && !(e instanceof RunError)) console.error(e);
     } finally {
-      if (made) writeList(j, made); // 中途停下也留一份清单
+      if (made) writeList(j, made); // Leave a list even when stopped partway
       await helper.keepAwake(false);
     }
   }
@@ -116,7 +116,7 @@ export function createCopier({ db, helper, volumes, pool, engine, now = Date.now
     throw new RunError('EEXIST');
   }
 
-  /** 在新文件夹里逐级建出同样的目录结构 */
+  /** Builds the same folder structure level by level in the new folder */
   function ensureDir(j, made, sub) {
     if (made.dirs.has(sub)) return;
     const up = sub.includes('\\') ? sub.slice(0, sub.lastIndexOf('\\')) : '';
@@ -179,12 +179,12 @@ export function createCopier({ db, helper, volumes, pool, engine, now = Date.now
   function writeList(j, made) {
     const rows = sql(`SELECT e.name, e.size, d.rel, c.dest_rel, c.status, c.reason, c.sha FROM copies c JOIN entries e ON e.id=c.entry_id
       JOIN dirs d ON d.id=e.dir_id ORDER BY e.id`).all();
-    let text = `\uFEFF${csvLine(['原路径', '新路径', '大小（字节）', 'SHA-256', '结果'])}`;
+    let text = `\uFEFF${csvLine(['Original path', 'New path', 'Size (bytes)', 'SHA-256', 'Result'])}`;
     for (const r of rows) {
       text += csvLine([toDisplay(j.cand.vol, joinName(r.rel, r.name)), r.status === 'done' ? toDisplay(j.dest.vol, r.dest_rel) : '', r.size, r.sha ?? '',
-        r.status === 'done' ? '已复制，内容核对一致' : copyFailText(r.reason)]);
+        r.status === 'done' ? 'Copied, contents verified' : copyFailText(r.reason)]);
     }
-    try { io.writeFileSync(toIo(j.dest.vol, joinName(made.rel, '复制清单.csv')), text, { flag: 'wx' }); } catch { /* 源文件里正好有同名文件时不覆盖它；盘断开或满了时写不了 */ }
+    try { io.writeFileSync(toIo(j.dest.vol, joinName(made.rel, 'Copy list.csv')), text, { flag: 'wx' }); } catch { /* Never overwrites a source file that happens to have this name; can't be written when the drive is gone or full */ }
   }
 
   function view() {

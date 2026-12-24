@@ -1,4 +1,4 @@
-// 极小的页面替身，用来在 Node 里原样运行 web/app.js。
+// A tiny stand-in for the browser page, to run web/app.js unchanged in Node.
 class CL { constructor(e) { this.e = e; } get s() { return new Set(this.e.className.split(/\s+/).filter(Boolean)); } add(c) { const s = this.s; s.add(c); this.e.className = [...s].join(' '); } remove(c) { const s = this.s; s.delete(c); this.e.className = [...s].join(' '); } }
 export class El {
   constructor(tag) { this.tag = tag; this.kids = []; this.parent = null; this.attrs = {}; this.on = {}; this.className = ''; this.hidden = false; this.classList = new CL(this);
@@ -18,7 +18,7 @@ export class El {
   removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(t, f) { (this.on[t] ??= []).push(f); }
   fire(t, e = {}) { this[`on${t}`]?.(e); for (const f of this.on[t] ?? []) f({ target: this, ...e }); }
-  /** 真浏览器里禁用的按钮点不动 */
+  /** In a real browser a disabled button can't be clicked */
   click() { if (this.disabled) return false; this.fire('click'); return true; }
   showModal() { this.open = true; } close() { this.open = false; }
   get textContent() { return this.kids.map((k) => (k instanceof El ? k.textContent : k)).join(''); }
@@ -27,7 +27,7 @@ export class El {
   button(text) { return this.all((e) => e.tag === 'button' && e.textContent.includes(text))[0]; }
 }
 let n = 0;
-/** 打开一个「标签页」：把全局换成替身，加载 app.js。base 是服务地址。 */
+/** Opens a “tab”: swaps the globals for stand-ins and loads app.js. base is the server's address. */
 export async function openTab({ base, token }) {
   const byId = Object.fromEntries(['main', 'dialog', 'nav', 'offline'].map((id) => [id, new El(id === 'dialog' ? 'dialog' : 'div')]));
   byId.offline.hidden = true;
@@ -55,4 +55,4 @@ export async function openTab({ base, token }) {
   return tab;
 }
 export const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
-export async function until(f, ms = 5000) { const t = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t > ms) throw new Error('等不到：' + f); await wait(10); } }
+export async function until(f, ms = 5000) { const t = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t > ms) throw new Error('never happened: ' + f); await wait(10); } }

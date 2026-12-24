@@ -13,7 +13,7 @@ const task = (p, o = {}) => {
 };
 const env = { ...realEnv, sleep: () => {} };
 
-test('19 读到一半被改：四种改法都不给指纹', async () => {
+test('19 changed while being read: none of the four ways yields a fingerprint', async () => {
   await withWorld({ drives: { E: {} } }, async (w) => {
     const ways = {
       rewrite: (p) => { const fd = fs.openSync(p, 'r+'); fs.writeSync(fd, 'ZZ', 0); fs.closeSync(fd); },
@@ -29,12 +29,12 @@ test('19 读到一半被改：四种改法都不给指纹', async () => {
     }
     const p = w.write('E:\\fine', 'fine');
     assert.equal(hashFile(task(p), fs, env).r, 'ok');
-    assert.equal(hashFile(task(p, { gateAt: Date.now() - 10_001 }), { ...fs, openSync: () => assert.fail('不该打开') }, env).r, 'expired');
+    assert.equal(hashFile(task(p, { gateAt: Date.now() - 10_001 }), { ...fs, openSync: () => assert.fail('it should not be opened') }, env).r, 'expired');
     assert.equal(hashFile(task(p, { gateAt: NaN }), fs, env).r, 'expired');
   });
 });
 
-test('复核后不留下任何打开的句柄', async () => {
+test('no open handles are left after verification', async () => {
   await withWorld({ drives: { E: {} } }, async (w) => {
     const a = w.write('E:\\a', 'x'); const b = w.write('E:\\b', 'x'); w.hardlink('E:\\a', 'E:\\h');
     let open = 0;
@@ -50,7 +50,7 @@ test('复核后不留下任何打开的句柄', async () => {
   });
 });
 
-test('线程池：并发上限、中止、出错', async () => {
+test('thread pool: limit on parallel tasks, aborting, errors', async () => {
   await withWorld({ drives: { E: {} } }, async (w) => {
     const pool = createPool({ size: 4 });
     const tasks = Array.from({ length: 30 }, (_, i) => task(w.write(`E:\\${i}`, `n${i}`)));
@@ -62,13 +62,13 @@ test('线程池：并发上限、中止、出错', async () => {
     const queued = pool.run('hash', tasks[0], 'd', 1);
     setTimeout(() => pool.abort(), 60);
     assert.deepEqual([(await running).r, (await queued).r], ['aborted', 'aborted']);
-    assert.equal((await pool.run('hash', { ...tasks[1], gateAt: Date.now() }, 'd', 1)).r, 'ok', '中止后还能继续用');
+    assert.equal((await pool.run('hash', { ...tasks[1], gateAt: Date.now() }, 'd', 1)).r, 'ok', 'still usable after aborting');
     await assert.rejects(pool.run('nope', {}, 'd', 1));
     await pool.close();
   });
 });
 
-test('复制大文件：写和重读都报进度，边写边落盘，不会停在最后不动', async () => {
+test('copying a big file: writing and reading back both report progress, data is flushed along the way, and it does not hang at the end', async () => {
   await withWorld({ drives: { E: {}, F: {} } }, async (w) => {
     const size = 200 << 20;
     const p = w.write('E:\\big', Buffer.alloc(size, 3)); w.mkdir('F:\\to');

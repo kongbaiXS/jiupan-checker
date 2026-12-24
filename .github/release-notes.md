@@ -1,9 +1,9 @@
-解压就能用，不用另外安装 Node.js 了。
+Old Drive Checker is now in English.
 
-**怎么用**：下载下面的 `jiupan-checker-win-x64.zip`，全部解压，双击 `旧盘核对器.cmd`。
+**How to use it**: download `jiupan-checker-win-x64.zip` below, extract all of it, and double-click `Old Drive Checker.cmd`.
 
-- 压缩包里自带官方的 Node.js 26.15.1，只给它自己用，不会装到系统里。
-- 以前的核对记录还在。旧版的文件夹关掉程序后可以删。
-- 核对和复制的功能没有变。
+- The launcher used to be called `旧盘核对器.cmd`. It is the same program, and checking and copying work the same way.
+- Your earlier check records are kept. You can delete the old version's folder once the program is closed.
+- If a copy stops partway, the leftover file now ends in `.unfinished-copy`. Leftovers from older versions, ending in `.未完成`, are still recognised.
 
-要 Windows 11。下面两个 Source code 是源码，不带 Node.js。
+Windows 11 is required. The two “Source code” files below don't include Node.js.

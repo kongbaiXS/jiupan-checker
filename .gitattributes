@@ -1,2 +1,2 @@
-# 原样保存每个文件，不转换换行符。.cmd 必须是 CRLF，否则双击打不开
+# Keep every file exactly as it is, with no line ending conversion. The .cmd has to use CRLF, or double-clicking it fails
 * -text

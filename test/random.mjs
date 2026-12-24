@@ -1,4 +1,4 @@
-// 38 随机真删测试：真的删掉每个「可以清空」的文件夹，再确认删掉的每份内容仍能从参照读到。
+// 38 Random real deletion: really deletes every folder that is OK to clear, then makes sure everything deleted can still be read from the reference.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createWorld } from './fakes.mjs';
@@ -26,11 +26,11 @@ async function round(i, tally) {
     const made = Array.from({ length: 2 + Math.floor(r() * 10) }, (_, k) => place(cand, k));
     const lib = Array.from({ length: Math.floor(r() * 22) }, (_, k) => place(pick(['F:\\lib', 'F:\\lib\\p', 'E:\\keep']), k));
     if (r() < 0.4) w.hardlink(pick(made), `E:\\keep\\hard${i}`);
-    if (r() < 0.3) { try { w.junction(`F:\\lib\\jn`, cand); log.push('junction'); } catch { /* 已存在 */ } }
-    if (r() < 0.3) { try { w.junction(`${cand}\\jn`, 'F:\\lib'); log.push('cand junction'); } catch { /* 已存在 */ } }
+    if (r() < 0.3) { try { w.junction(`F:\\lib\\jn`, cand); log.push('junction'); } catch { /* Already exists */ } }
+    if (r() < 0.3) { try { w.junction(`${cand}\\jn`, 'F:\\lib'); log.push('cand junction'); } catch { /* Already exists */ } }
     if (r() < 0.2) w.write(`${cand}\\c\\desktop.ini`, 'ini');
 
-    const calm = r() < 0.5; // 一半的轮次没有中途变动，结果必须和裁判完全一致
+    const calm = r() < 0.5; // Half of the rounds have no changes midway, and there the result must match the judge exactly
     const mutate = () => {
       if (calm || r() < 0.4) return;
       const p = pick([...made, ...lib]);
@@ -54,13 +54,13 @@ async function round(i, tally) {
     for (const [rel, state] of Object.entries(res.states)) {
       if (state !== 'HAS_COPY') continue;
       tally.copies++;
-      assert.equal(truth.get(real(`E:\\${rel}`)), true, `${rel} 被判有副本，但裁判说没有`);
+      assert.equal(truth.get(real(`E:\\${rel}`)), true, `${rel} was said to have a copy, but the judge says no`);
     }
     if (!log.some((l) => /^(edit|sneaky|remove|add)/.test(l))) {
-      // 没有中途变动时，两边应该完全一致（有链接时不影响文件）
+      // Without changes midway the two should agree exactly (links don't affect files)
       for (const [p, has] of truth) {
         const rel = `old${p.slice(real(cand).length)}`;
-        assert.equal(res.states[rel] === 'HAS_COPY', has, `${rel}: ${res.states[rel]} 裁判=${has}`);
+        assert.equal(res.states[rel] === 'HAS_COPY', has, `${rel}: ${res.states[rel]} judge=${has}`);
         tally.exact++;
       }
     }
@@ -71,23 +71,23 @@ async function round(i, tally) {
       w.remove(`E:\\${d}`);
       const left = refs.flatMap((x) => listFiles(real(x)).filter((f) => !f.link));
       for (const f of before) {
-        assert.ok(!f.link, '「可以清空」的文件夹里不该有链接');
-        assert.ok(left.some((g) => g.data.equals(f.data)), `删掉 ${d} 后找不到 ${f.p} 的内容`);
+        assert.ok(!f.link, 'a folder that is OK to clear should hold no links');
+        assert.ok(left.some((g) => g.data.equals(f.data)), `after deleting ${d}, the contents of ${f.p} are gone`);
         tally.deleted++;
       }
     }
     await app.close();
   } catch (e) {
-    e.message = `第 ${i} 轮（JPC_SEED=${SEED}）${log.join('; ')}\n${e.message}`;
+    e.message = `round ${i} (JPC_SEED=${SEED}) ${log.join('; ')}\n${e.message}`;
     throw e;
   } finally { w.cleanup(); }
 }
 
-/** 分成几份给不同进程同时跑 */
+/** Split into parts for different processes to run at the same time */
 export async function rounds(from, to) {
   const tally = { copies: 0, exact: 0, deleted: 0 };
   let next = from;
   await Promise.all(Array.from({ length: 3 }, async () => { while (next < to) await round(next++, tally); }));
   console.log(tally);
-  assert.ok(tally.copies > 50 && tally.exact > 50 && tally.deleted > 15, `样本太少：${JSON.stringify(tally)}`);
+  assert.ok(tally.copies > 50 && tally.exact > 50 && tally.deleted > 15, `too few samples: ${JSON.stringify(tally)}`);
 }

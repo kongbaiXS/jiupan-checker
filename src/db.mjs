@@ -1,9 +1,9 @@
-// 本地数据库。最近一次核对的明细、历史结论、可沿用的指纹。
+// The local database: details of the latest check, past results and reusable fingerprints.
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { CAND_HASH_MAX_AGE } from './rules.mjs';
 
-// CHECK 里必须用 IS：用 = 时，列为 NULL 会让整个约束变成 NULL 而放行。
+// CHECK has to use IS here: with =, a NULL column makes the whole constraint NULL, which lets the row through.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY,
@@ -41,15 +41,15 @@ CREATE INDEX IF NOT EXISTS e_state ON entries(side, state, id);
 CREATE TABLE IF NOT EXISTS copies(
   entry_id INTEGER PRIMARY KEY, copy_id INTEGER NOT NULL, dest_rel TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting', reason TEXT, sha TEXT);
--- 说过“可以清空”的每个文件。以后不管挪到哪里，都不能当别人的副本。
+-- Every file ever called OK to clear. Wherever it is moved later, it can't serve as a copy of another file.
 CREATE TABLE IF NOT EXISTS disks(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS cleared(
   disk INTEGER NOT NULL, fid TEXT NOT NULL, run_id INTEGER NOT NULL, PRIMARY KEY(disk, fid)) WITHOUT ROWID;
--- 唯一的例外：用户勾选过会保留的文件。只对这块盘、这个位置上的这个文件有效，挪走了就再问。
--- 没有文件编号的盘上两个文件可能分不清，所以多记一个 born：所在文件夹的创建时间
+-- The one exception: files the user ticked as kept. Valid only for this file, on this drive, in this place; if it is moved away, ask again.
+-- On drives without file IDs two files may be impossible to tell apart, so born is stored as well: when the folder it is in was created
 CREATE TABLE IF NOT EXISTS spared(
   vol TEXT NOT NULL, fid TEXT NOT NULL, rel TEXT NOT NULL, born TEXT NOT NULL, PRIMARY KEY(vol, fid, rel, born)) WITHOUT ROWID;
--- 最近一次核对时，在参照里碰到的、说过可以清空的文件。sure 为 0 时只是看起来一样，分不清是不是同一份
+-- Files called OK to clear that the latest check came across in the reference. When sure is 0 it only looks the same and may not be the same one
 CREATE TABLE IF NOT EXISTS moved(
   id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, vol TEXT NOT NULL, sure INTEGER NOT NULL, dir TEXT NOT NULL,
   fid TEXT NOT NULL, name TEXT NOT NULL, born TEXT NOT NULL);
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS hash_cache(
   sha BLOB NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY(vol, rel)) WITHOUT ROWID;
 `;
 
-// 改了上面的表就加 1。旧版本的数据文件列对不上，不能接着用
+// Add 1 whenever the tables above change. Data files from older versions have different columns and can't be used any further
 const VERSION = 2;
 
 function connect(file) {
@@ -70,7 +70,7 @@ function connect(file) {
     if (Object.values(ok)[0] !== 'ok') throw Object.assign(new Error('damaged'), { damaged: true });
     const old = db.prepare('PRAGMA user_version').get().user_version;
     if (old !== VERSION && db.prepare(`SELECT 1 FROM sqlite_master WHERE name='runs'`).get()) throw Object.assign(new Error('version'), { damaged: true });
-    db.exec(`PRAGMA user_version=${VERSION}`); // 先写版本再建表：建到一半断电，下次接着建
+    db.exec(`PRAGMA user_version=${VERSION}`); // Write the version before creating the tables: if the power fails halfway, the next start carries on
     db.exec(SCHEMA);
     return db;
   } catch (e) {
@@ -85,7 +85,7 @@ export function openDb(file, { session, now = Date.now } = {}) {
   try {
     db = connect(file);
   } catch (e) {
-    // 11=损坏，26=不是数据库。被别的进程占用（5）不算损坏，照样抛出。
+    // 11 = damaged, 26 = not a database. Being locked by another process (5) isn't damage and is thrown as usual.
     if (!e.damaged && e.errcode !== 11 && e.errcode !== 26) throw e;
     recovered = `${file.replace(/\.db$/, '')}.bad-${now()}.db`;
     moveOwnFile(file, recovered);
@@ -103,8 +103,8 @@ export function openDb(file, { session, now = Date.now } = {}) {
   sql(`DELETE FROM hash_cache WHERE (stamp LIKE 's:%' AND stamp NOT LIKE ?) OR read_at < ?`).run(`s:${session}:%`, now() - CAND_HASH_MAX_AGE);
 
   let depth = 0;
-  // 磁盘满时 SQLite 会自己先撤回，再撤一次会报错，盖掉真正的原因
-  const undo = () => { try { db.exec('ROLLBACK'); } catch { /* 已经撤回了 */ } };
+  // When the disk is full SQLite rolls back by itself; rolling back again would throw and hide the real cause
+  const undo = () => { try { db.exec('ROLLBACK'); } catch { /* Already rolled back */ } };
   const tx = (fn) => {
     if (depth) return fn();
     db.exec('BEGIN');
@@ -122,11 +122,11 @@ export function openDb(file, { session, now = Date.now } = {}) {
     tx,
     sql,
     recovered,
-    /** 以前的记录是什么时候损坏丢失的。用户点过「知道了」之后为 null */
+    /** When the earlier records were lost to damage. null once the user has clicked “Got it” */
     lostAt: () => sql(`SELECT value FROM meta WHERE key='lost_at'`).get()?.value ?? null,
     forgetLost() { sql(`DELETE FROM meta WHERE key='lost_at'`).run(); },
     exec: (t) => db.exec(t),
-    /** 可以中途让出线程的长事务，只在核对的最后一步使用 */
+    /** A long transaction that can yield partway, used only in the last step of a check */
     async longTx(fn) {
       db.exec('BEGIN');
       depth = 1;
@@ -139,13 +139,13 @@ export function openDb(file, { session, now = Date.now } = {}) {
         throw e;
       } finally { depth = 0; }
     },
-    /** 硬盘标识很长，记几十万行时用短编号代替 */
+    /** Disk identifiers are long, so a short number stands in for them across hundreds of thousands of rows */
     diskId(key) {
       sql('INSERT OR IGNORE INTO disks(key) VALUES(?)').run(key);
       return sql('SELECT id FROM disks WHERE key=?').get(key).id;
     },
     resetDetails() { tx(() => db.exec('DELETE FROM copies; DELETE FROM moved; DELETE FROM entries; DELETE FROM dirs;')); },
-    /** 没有改动记录（USN）的盘，指纹只在用户自己点了停止、接着做的时候才沿用 */
+    /** On drives without a change journal (USN), fingerprints are reused only when the user clicked Stop and then carries on */
     forgetWeak() { sql(`DELETE FROM hash_cache WHERE stamp LIKE 's:%'`).run(); },
     cacheGet: (vol, rel) => sql('SELECT ident, stamp, sha, read_at FROM hash_cache WHERE vol=? AND rel=?').get(vol, rel),
     cachePut: (r) => sql(`INSERT INTO hash_cache(vol,rel,ident,stamp,sha,read_at) VALUES(?,?,?,?,?,?)
@@ -155,7 +155,7 @@ export function openDb(file, { session, now = Date.now } = {}) {
   };
 }
 
-/** 只用于把程序自己损坏的数据库挪开，不碰用户文件 */
+/** Only moves the program's own damaged database aside; never touches user files */
 function moveOwnFile(from, to) {
   fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(from, '');

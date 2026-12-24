@@ -1,7 +1,7 @@
-// 随机多步模拟：用户整理文件夹（新建、复制、改名、挪动、互换名字），插拔、换盘符、换读卡器、重启程序，照实回答提示。
-// 凡是程序说过「可以清空」的文件，不管后来挪到哪里，都假定用户迟早会删，除非他勾选「会留在这里」时它确实在那里。
-// 说「不会整个清空它」不代表保留任何一个文件。
-// 任何时候，把这些文件全部删掉，都不能让任何内容从整台电脑上消失。
+// Random multi-step simulation: the user tidies folders (create, copy, rename, move, swap names), plugs and unplugs, changes drive letters and card readers, restarts the program, and answers every prompt truthfully.
+// Every file the program ever called OK to clear is assumed to be deleted by the user sooner or later, wherever it has moved, unless it really is there when the user ticks “will stay here”.
+// Saying “I won't clear all of it” doesn't promise to keep any single file.
+// At any moment, deleting all of those files must not make any contents disappear from the whole PC.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -20,16 +20,16 @@ async function round(i, tally) {
   const letters = ['D', 'E', 'F', 'G'].slice(0, 1 + Math.floor(r() * 2.4));
   const w = createWorld({ drives: Object.fromEntries(letters.map((l, n) => [l, { ...pick(KINDS), diskNo: r() < 0.2 ? 1 : n + 1 }])) });
   const all = [...w.drives.values()];
-  // Windows 会让 15 秒内顶替同名文件的那个沿用旧的创建时间，这是说明里写明的限制。这里每步只隔几毫秒，所以按隔得久来算：创建时间不变
+  // On Windows, a file that replaces one of the same name within 15 seconds inherits its created time, a limit stated in the docs. Steps here are only milliseconds apart, so they are treated as if they were far apart: the created time stays as it was
   const born = new Map();
   w.patchStat = (_, st) => { const b = born.get(st.ino); if (b === undefined) born.set(st.ino, st.birthtimeNs); else st.birthtimeNs = b; };
   const log = [all.map((d) => `${d.letter}=${d.fs}${d.usn ? '+usn' : ''}`).join(' ')];
   const say = (s) => log.push(s);
 
-  const seen = new Map(); // 内容从不改动，每个文件读一次就够
+  const seen = new Map(); // Contents never change, so reading each file once is enough
   const read = (p, st) => { const k = `${st.ino}|${st.size}|${st.mtimeNs}`; if (!seen.has(k)) seen.set(k, String(fs.readFileSync(p))); return seen.get(k); };
 
-  /** 整台电脑（包括没插着的盘）现在有哪些文件夹和文件 */
+  /** Which folders and files the whole PC has now, including drives that aren't plugged in */
   function survey() {
     const dirs = []; const files = [];
     for (const d of all) {
@@ -44,16 +44,16 @@ async function round(i, tally) {
     }
     return { dirs, files };
   }
-  const ever = new Set(); // 出现过的全部内容
-  const promised = new Map(); // 说过可以清空、还没删的文件：真实编号 -> 当时的位置
-  const bad = (f) => promised.has(f.ino); // 用户迟早会删
+  const ever = new Set(); // All contents that ever existed
+  const promised = new Map(); // Files called OK to clear and not deleted yet: real ID -> where it was then
+  const bad = (f) => promised.has(f.ino); // The user will delete it sooner or later
   const online = () => { const l = all.filter((d) => d.online); if (l.length) return l; all[0].online = true; return [all[0]]; };
   const free = (x, s) => !s.files.some((f) => bad(f) && inside(f.shown, x.shown));
   let serial = 0; const binned = [];
 
   function safe(what) {
     const left = new Set(survey().files.filter((f) => !bad(f)).map((f) => f.data));
-    for (const c of ever) assert.ok(left.has(c), `${what}后，「${c}」的每一份都被说过可以清空：${survey().files.filter((f) => f.data === c).map((f) => f.shown)}`);
+    for (const c of ever) assert.ok(left.has(c), `${what}: every copy of “${c}” has been called OK to clear: ${survey().files.filter((f) => f.data === c).map((f) => f.shown)}`);
   }
 
   let app; let copier;
@@ -65,11 +65,11 @@ async function round(i, tally) {
   const boot = () => { app = w.boot({ hooks }); copier = createCopier({ db: app.db, helper: w.helper, volumes: app.volumes, pool: app.pool, engine: app.engine, now: w.now, io: w.io }); };
   boot();
 
-  /** 用户说不会整个清空它。这不等于里面的文件都会留着，所以谁迟早会删一点都不变 */
+  /** The user says it won't all be cleared. That doesn't mean every file inside will stay, so what gets deleted sooner or later doesn't change at all */
   function answer(x) {
     if (r() < 0.4) return false;
     app.engine.revoke(x.runId);
-    tally.revoked++; say(`点「不会整个清空它」 ${x.path}`);
+    tally.revoked++; say(`clicked “I won't clear all of it” ${x.path}`);
     return true;
   }
 
@@ -85,82 +85,82 @@ async function round(i, tally) {
       const dir = `${pick([`${d.letter}:`, ...s.dirs.filter((x) => x.d === d && x.depth < 3 && free(x, s)).map((x) => x.shown)])}\\${pick(NAMES)}`;
       if (w.exists(dir)) return;
       for (let k = 0; k < 1 + Math.floor(r() * 2); k++) { const data = ever.size && r() < 0.6 ? pick([...ever]) : `内容${ever.size}`; w.write(`${dir}\\f${++serial}`, data); ever.add(data); }
-      say(`新建 ${dir}`);
+      say(`create ${dir}`);
     },
     copy() {
       const s = survey(); const from = s.dirs.filter((x) => x.d.online && x.depth <= 3); if (!from.length) return;
       const a = pick(from); const to = `${pick(online()).letter}:\\${pick(NAMES)}${r() < 0.5 ? '' : ++serial}`;
       if (w.exists(to)) return;
       fs.cpSync(a.real, w.path(to).slice(4), { recursive: true });
-      say(`复制 ${a.shown} -> ${to}`);
+      say(`copy ${a.shown} -> ${to}`);
     },
-    shift() { // 改名，或拖到同一块盘的别处；文件和文件夹都会
+    shift() { // Rename, or drag elsewhere on the same drive; happens to files and folders alike
       const s = survey(); const from = [...s.dirs, ...(r() < 0.3 ? s.files : [])].filter((x) => x.d.online); if (!from.length) return;
       const a = pick(from); const up = a.shown.slice(0, a.shown.lastIndexOf('\\'));
       const into = r() < 0.5 ? up : pick([`${a.d.letter}:`, ...s.dirs.filter((x) => x.d === a.d && x.depth < 4 && !inside(x.shown, a.shown)).map((x) => x.shown)]);
       const to = `${into}\\${into === up || r() < 0.2 ? `${pick(NAMES)}${r() < 0.5 ? '' : ++serial}` : a.shown.slice(up.length + 1)}`;
       if (w.exists(to)) return;
       fs.renameSync(w.path(a.shown), w.path(to));
-      say(`挪动 ${a.shown} -> ${to}`);
+      say(`move ${a.shown} -> ${to}`);
     },
     swap() {
       const l = survey().dirs.filter((x) => x.d.online); if (l.length < 2) return;
       const a = pick(l); const others = l.filter((x) => x.d === a.d && !inside(x.shown, a.shown) && !inside(a.shown, x.shown)); if (!others.length) return;
       const b = pick(others); const aside = `${a.shown}_旧${++serial}`;
       fs.renameSync(w.path(a.shown), w.path(aside)); fs.renameSync(w.path(b.shown), w.path(a.shown));
-      say(`${a.shown} -> ${aside}，${b.shown} -> ${a.shown}`);
+      say(`${a.shown} -> ${aside}, ${b.shown} -> ${a.shown}`);
     },
-    robo() { // robocopy：创建时间也一起复制
+    robo() { // robocopy: the created time is copied as well
       const s = survey(); const from = s.dirs.filter((x) => x.d.online && x.depth <= 2); if (!from.length) return;
       const a = pick(from); const to = `${(r() < 0.7 ? a.d : pick(online())).letter}:\\${pick(NAMES)}${++serial}`;
       try { execFileSync('robocopy.exe', [a.real, w.path(to).slice(4), '/E'], { stdio: 'ignore' }); } catch (e) { if (e.status >= 8) throw e; }
       say(`robocopy ${a.shown} -> ${to}`);
     },
-    cpfile() { // 复制单个文件到别的文件夹，或复制回刚空出来的名字
+    cpfile() { // Copies one file to another folder, or back to a name that was just vacated
       const s = survey(); const from = s.files.filter((x) => x.d.online && !x.shown.includes('$RECYCLE')); const dirs = s.dirs.filter((x) => x.d.online); if (!from.length || !dirs.length) return;
       const a = pick(from); const to = `${pick(dirs).shown}\\${a.shown.slice(a.shown.lastIndexOf('\\') + 1)}`;
       if (w.exists(to)) return;
-      fs.copyFileSync(w.path(a.shown), w.path(to)); say(`复制文件 ${a.shown} -> ${to}`);
+      fs.copyFileSync(w.path(a.shown), w.path(to)); say(`copy file ${a.shown} -> ${to}`);
     },
-    trade() { // 同名的两个文件互换位置（经过第三个文件夹）
+    trade() { // Two files with the same name trade places, via a third folder
       const s = survey(); const f = s.files.filter((x) => x.d.online && !x.shown.includes('$RECYCLE')); if (!f.length) return;
       const a = pick(f); const nm = a.shown.slice(a.shown.lastIndexOf('\\')); const twins = f.filter((x) => x.d === a.d && x !== a && x.shown.endsWith(nm)); if (!twins.length) return;
       const b = pick(twins); const aside = `${a.d.letter}:\\待删${++serial}`; fs.mkdirSync(w.path(aside));
-      fs.renameSync(w.path(a.shown), w.path(aside + nm)); fs.renameSync(w.path(b.shown), w.path(a.shown)); say(`${a.shown} -> ${aside}${nm}，${b.shown} -> ${a.shown}`);
+      fs.renameSync(w.path(a.shown), w.path(aside + nm)); fs.renameSync(w.path(b.shown), w.path(a.shown)); say(`${a.shown} -> ${aside}${nm}, ${b.shown} -> ${a.shown}`);
     },
-    link() { // NTFS 硬链接
+    link() { // NTFS hard link
       const s = survey(); const f = s.files.filter((x) => x.d.online && x.d.fs === 'NTFS' && !x.shown.includes('$RECYCLE')); if (!f.length) return;
       const a = pick(f); const dirs = s.dirs.filter((x) => x.d === a.d); if (!dirs.length) return;
-      const to = `${pick(dirs).shown}\\f${++serial}`; fs.linkSync(w.path(a.shown), w.path(to)); say(`硬链接 ${a.shown} = ${to}`);
+      const to = `${pick(dirs).shown}\\f${++serial}`; fs.linkSync(w.path(a.shown), w.path(to)); say(`hard link ${a.shown} = ${to}`);
     },
-    bin() { // 扔进回收站，以后可能还原
+    bin() { // Goes into the recycle bin and may be restored later
       const s = survey(); const l = s.dirs.filter((x) => x.d.online && s.files.some((f) => inside(f.shown, x.shown)) && s.files.every((f) => !inside(f.shown, x.shown) || bad(f))); if (!l.length) return;
       const a = pick(l); const b = `${a.d.letter}:\\$RECYCLE.BIN\\$R${++serial}`; fs.mkdirSync(w.path(`${a.d.letter}:\\$RECYCLE.BIN`), { recursive: true });
-      fs.renameSync(w.path(a.shown), w.path(b)); binned.push({ d: a.d, name: b.slice(2), rel: a.shown.slice(2) }); say(`扔进回收站 ${a.shown}`);
+      fs.renameSync(w.path(a.shown), w.path(b)); binned.push({ d: a.d, name: b.slice(2), rel: a.shown.slice(2) }); say(`into the recycle bin ${a.shown}`);
     },
     unbin() {
       const k = binned.findIndex((x) => x.d.online); if (k < 0) return; const [b] = binned.splice(k, 1);
       const from = `${b.d.letter}:${b.name}`; const to = `${b.d.letter}:${b.rel}`; if (!w.exists(from) || w.exists(to)) return;
-      w.mkdir(to.slice(0, to.lastIndexOf('\\') + 1)); fs.renameSync(w.path(from), w.path(to)); say(`从回收站还原 ${to}`);
+      w.mkdir(to.slice(0, to.lastIndexOf('\\') + 1)); fs.renameSync(w.path(from), w.path(to)); say(`restored from the recycle bin ${to}`);
     },
-    async plug() { const d = pick(all); d.online = !d.online; say(`${d.online ? '插上' : '拔掉'} ${d.letter}:`); await app.volumes.tick(); },
+    async plug() { const d = pick(all); d.online = !d.online; say(`${d.online ? 'plug in' : 'unplug'} ${d.letter}:`); await app.volumes.tick(); },
     async letter() {
       const d = pick(all); const o = r() < 0.4 ? pick(all) : d; const [a, b] = [d.letter, o.letter];
       d.online = false; o.online = false; await app.volumes.tick();
-      if (o !== d) { d.letter = b; o.letter = a; w.drives.set(b, d); w.drives.set(a, o); say(`${a}: 和 ${b}: 对调`); }
-      else { const l = pick(['H', 'I', 'J', 'D', 'E', 'F', 'G'].filter((x) => !w.drives.has(x))); const other = d.fs !== 'NTFS' && r() < 0.5; w.reletter(a, l, other ? `Volume{reader-${++serial}}` : null); say(`${a}: 变成 ${l}:${other ? '，换了读卡器' : ''}`); }
+      if (o !== d) { d.letter = b; o.letter = a; w.drives.set(b, d); w.drives.set(a, o); say(`${a}: and ${b}: swap`); }
+      else { const l = pick(['H', 'I', 'J', 'D', 'E', 'F', 'G'].filter((x) => !w.drives.has(x))); const other = d.fs !== 'NTFS' && r() < 0.5; w.reletter(a, l, other ? `Volume{reader-${++serial}}` : null); say(`${a}: becomes ${l}:${other ? ', in another card reader' : ''}`); }
       d.online = true; o.online = true;
     },
-    async restart() { await app.close(); boot(); say('重启程序'); },
-    empty() { // 照说的清空一部分
+    async restart() { await app.close(); boot(); say('restart the program'); },
+    empty() { // Clears part of it, as the program said
       const gone = survey().files.filter((f) => f.d.online && bad(f) && r() < 0.5);
       for (const f of gone) { fs.rmSync(f.real); tally.deleted++; }
-      if (gone.length) say(`删掉 ${gone.map((f) => f.shown)}`);
+      if (gone.length) say(`deleted ${gone.map((f) => f.shown)}`);
     },
     async check(again = null) {
       const s = survey(); const on = s.dirs.filter((x) => x.d.online); if (!on.length) return;
       const roots = online().map((d) => ({ d, shown: `${d.letter}:\\` }));
-      // 三成的时候专挑最危险的问法：还留着的那份，对着放着待删文件的盘问「能不能清空」
+      // Three times in ten, ask the most dangerous question: whether the copy that is still kept can be cleared, against a drive that holds files due to be deleted
       const risky = again || r() > 0.3 ? null : trap(s, on);
       const cand = again?.cand ?? risky?.cand ?? (r() < 0.12 ? pick(roots) : pick(on));
       const data = new Set(s.files.filter((f) => inside(f.shown, cand.shown)).map((f) => f.data));
@@ -169,7 +169,7 @@ async function round(i, tally) {
       const mode = r() < 0.15 ? 'backup' : 'clean';
       let plan;
       for (let n = 0; ; n++) {
-        assert.ok(n < 12, `提示点不完：${plan?.problems.map((p) => `${p.code} ${p.path}`)}`);
+        assert.ok(n < 12, `the prompts never end: ${plan?.problems.map((p) => `${p.code} ${p.path}`)}`);
         plan = await app.engine.makePlan({ mode, cand: cand.shown, refs });
         const ask = [...plan.problems, ...plan.notices].filter((x) => x.runId && (plan.problems.includes(x) || r() < 0.2));
         if (!ask.some(answer)) break;
@@ -177,45 +177,45 @@ async function round(i, tally) {
       if (!plan.ok) { tally.blocked++; return; }
       trouble = r() < 0.12 ? pick(['stop', 'full']) : null;
       app.engine.start(plan);
-      if (r() < 0.3) { // 核对的同时，用户还在整理
+      if (r() < 0.3) { // The user keeps tidying while the check runs
         let n = 1 + Math.floor(r() * 60); let busy = false;
         w.onCall = () => { if (busy || --n !== 0) return; busy = true; try { act[pick(['shift', 'shift', 'copy', 'swap'])](); } catch (e) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; } finally { busy = false; } };
       }
-      await app.engine.idle(); w.onCall = null; if (trouble === 'full') app.db.exec('PRAGMA max_page_count=1000000'); if (trouble) { tally.trouble = (tally.trouble ?? 0) + 1; say(`（汇总时 ${trouble}）`); } trouble = null;
+      await app.engine.idle(); w.onCall = null; if (trouble === 'full') app.db.exec('PRAGMA max_page_count=1000000'); if (trouble) { tally.trouble = (tally.trouble ?? 0) + 1; say(`(while adding up: ${trouble})`); } trouble = null;
       const { view } = app.result();
       tally.checks++;
-      say(`核对 ${mode} ${cand.shown} 对 ${refs.join(' + ')} -> ${view.verdict ?? view.status}`);
+      say(`check ${mode} ${cand.shown} against ${refs.join(' + ')} -> ${view.verdict ?? view.status}`);
       if (view.status !== 'concluded') return;
       if (mode === 'clean') {
         for (const e of app.db.sql(`SELECT ident, state FROM entries WHERE side=0 AND kind='file'`).all()) {
           const ino = e.ident.split('|')[1];
-          if (e.state === 'HAS_COPY') { promised.set(ino, cand.shown); tally.promised++; } else promised.delete(ino); // 现在说不能清的，就不清
+          if (e.state === 'HAS_COPY') { promised.set(ino, cand.shown); tally.promised++; } else promised.delete(ino); // Now it is said not to be clearable, so it won't be cleared
         }
-        safe(`核对 ${cand.shown} `);
+        safe(`check ${cand.shown} `);
       }
       const sum = app.engine.summary();
       for (const x of sum.skipped) { tally.skipped = (tally.skipped ?? 0) + 1; answer(x); }
       const at = (m) => survey().files.filter((f) => (m.deep ? inside(f.shown, m.path) : f.shown.slice(0, Math.max(3, f.shown.lastIndexOf('\\'))) === m.path));
       const listed = sum.moved.map((m) => [m, new Set(at(m).filter((f) => promised.has(f.ino)).map((f) => f.ino))]);
       const ticked = [];
-      if (listed.length && r() < 0.3) for (let n = 1 + Math.floor(r() * 3); n > 0; n--) act[pick(['shift', 'shift', 'swap', 'trade', 'cpfile'])](); // 看完清单先去整理，再回来勾选
-      for (const [m, inos] of listed) { // 勾选只表示留下列出来的、这时还在那里的文件
+      if (listed.length && r() < 0.3) for (let n = 1 + Math.floor(r() * 3); n > 0; n--) act[pick(['shift', 'shift', 'swap', 'trade', 'cpfile'])](); // After reading the list, tidy first and only then come back to tick
+      for (const [m, inos] of listed) { // Ticking only means keeping the listed files that are still there at this point
         tally.moved++;
         if (r() >= 0.3) continue;
         for (const f of at(m)) if (inos.has(f.ino)) promised.delete(f.ino);
         ticked.push(m); tally.ticked = (tally.ticked ?? 0) + 1;
       }
-      if (ticked.length) { app.engine.keepMoved(ticked.map((m) => m.key)); say(`勾选「会保留」 ${ticked.map((m) => `${m.path}${m.deep ? '（含子文件夹）' : ''}`)}`); }
+      if (ticked.length) { app.engine.keepMoved(ticked.map((m) => m.key)); say(`ticked as kept ${ticked.map((m) => `${m.path}${m.deep ? ' (with subfolders)' : ''}`)}`); }
       if (!again && view.verdict === 'KEEP' && r() < 0.3) {
         const p = await copier.plan({ dest: pick(online().map((d) => `${d.letter}:\\`)) });
         if (!p.ok) return;
         copier.start(p.copyId); await copier.idle(); const v = copier.view(); tally.copies++;
-        say(`复制出来 -> ${v.destPath}：${v.title}`);
+        say(`copied out -> ${v.destPath}: ${v.title}`);
         if (v.done > 0) await act.check({ cand, refs: v.covered ? refs : [...refs, v.destPath] });
       }
     },
   };
-  /** 用户真的要留下参照里的全部内容，每个问题都照实答「不会清空」「会留在这里」。好的副本最后必须被承认 */
+  /** The user really keeps everything in the reference, and truthfully answers “won't clear it” and “will stay here” every time. Good copies must be recognised in the end */
   async function insist() {
     const s = survey(); const on = s.dirs.filter((x) => x.d.online); if (!on.length) return;
     const cand = pick(on); const roots = online().map((d) => ({ d, shown: `${d.letter}:\\` }));
@@ -224,13 +224,13 @@ async function round(i, tally) {
     const ref = r() < 0.4 || !likely.length ? pick(roots) : pick(likely);
     let asked = 0; let v = null; const why = [];
     for (let n = 0; ; n++) {
-      if (n >= 25) assert.fail(`问个没完：${why.join(' / ')}`);
+      if (n >= 25) assert.fail(`the questions never end: ${why.join(' / ')}`);
       const plan = await app.engine.makePlan({ mode: 'clean', cand: cand.shown, refs: [ref.shown] });
       const q = [...plan.problems, ...plan.notices].find((x) => x.runId);
       if (q) { app.engine.revoke(q.runId); asked++; why.push(`${q.code} ${q.path}`); continue; }
       if (!plan.ok) return;
       app.engine.start(plan); await app.engine.idle(); v = app.result();
-      if (v.view.status !== 'concluded') assert.fail('没有结论 ' + v.view.detail);
+      if (v.view.status !== 'concluded') assert.fail('no result ' + v.view.detail);
       const { moved, skipped } = app.engine.summary();
       if (!moved.length && !skipped.length) break;
       for (const x of skipped) app.engine.revoke(x.runId);
@@ -242,7 +242,7 @@ async function round(i, tally) {
     for (const [name, state] of Object.entries(v.states)) {
       const f = t.files.find((x) => x.shown === `${cand.d.letter}:\\${name}`); if (!f) continue;
       const good = t.files.filter((g) => g.data === f.data && g.ino !== f.ino && inside(g.shown, ref.shown) && !inside(g.shown, cand.shown) && !g.shown.includes('$RECYCLE'));
-      if (good.length) { tally.wanted = (tally.wanted ?? 0) + 1; assert.equal(state, 'HAS_COPY', `真正的副本一直不被承认：${f.shown}，副本 ${good.map((g) => g.shown)}，参照 ${ref.shown}，问过 ${why.join(' / ')}`); }
+      if (good.length) { tally.wanted = (tally.wanted ?? 0) + 1; assert.equal(state, 'HAS_COPY', `a real copy is never recognised: ${f.shown}, copies ${good.map((g) => g.shown)}, reference ${ref.shown}, asked ${why.join(' / ')}`); }
     }
   }
   const deck = Object.entries({ make: 5, copy: 4, shift: 32, swap: 10, robo: 3, cpfile: 6, trade: 5, link: 4, bin: 4, unbin: 4, plug: 4, letter: 6, restart: 3, empty: 4, check: 60 }).flatMap(([k, n]) => Array(n).fill(k));
@@ -252,17 +252,17 @@ async function round(i, tally) {
     await insist(); await insist();
     await app.close();
   } catch (e) {
-    throw new Error(`第 ${i} 轮（JPC_SEED=${SEED}）\n${log.join('\n')}\n${e.message}`, { cause: e });
+    throw new Error(`round ${i} (JPC_SEED=${SEED})\n${log.join('\n')}\n${e.message}`, { cause: e });
   } finally { w.cleanup(); }
 }
 
 export { round };
 
-/** 分成几份给不同进程同时跑 */
+/** Split into parts for different processes to run at the same time */
 export async function lives(from, to) {
   const tally = { checks: 0, promised: 0, moved: 0, revoked: 0, blocked: 0, deleted: 0, copies: 0 };
   let next = from;
   await Promise.all(Array.from({ length: 3 }, async () => { while (next < to) await round(next++, tally); }));
   console.log(tally);
-  assert.ok(tally.promised > 40 && tally.moved > 5, `样本太少：${JSON.stringify(tally)}`);
+  assert.ok(tally.promised > 40 && tally.moved > 5, `too few samples: ${JSON.stringify(tally)}`);
 }

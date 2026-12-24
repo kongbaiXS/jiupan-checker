@@ -1,4 +1,4 @@
-// 只给本机浏览器用的接口。只监听 127.0.0.1，每个请求都要带启动时生成的令牌。
+// The interface for the local browser only. Listens on 127.0.0.1 only, and every request has to carry the token made at startup.
 import fs from 'node:fs';
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -12,15 +12,15 @@ const STATIC = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/j
 const BODY_MAX = 512 * 1024;
 const PLAN_TTL = 10 * 60_000;
 const ERRORS = {
-  RUNNING: [409, '正在核对。请等它完成，或先停止。'], COPYING: [409, '正在复制。请等它完成，或先停止。'],
-  NO_RESULT: [409, '还没有可以查看的结果。'], PLAN_EXPIRED: [409, '情况有变化，请重新确认一次。'], BAD_PLAN: [409, '这样选不能开始，请看提示。'],
-  NOT_FOUND: [404, '找不到了，请刷新页面。'], BAD_REQUEST: [400, '请求不对，请刷新页面。'], FORBIDDEN: [403, '请从“旧盘核对器”窗口打开这个页面。'],
+  RUNNING: [409, 'A check is running. Wait for it to finish, or stop it first.'], COPYING: [409, 'Files are being copied. Wait until that is done, or stop it first.'],
+  NO_RESULT: [409, 'There is no result to show yet.'], PLAN_EXPIRED: [409, 'Something has changed. Please confirm again.'], BAD_PLAN: [409, 'It can’t start with this selection. Please see the notices.'],
+  NOT_FOUND: [404, 'It can’t be found. Please refresh the page.'], BAD_REQUEST: [400, 'That request isn’t valid. Please refresh the page.'], FORBIDDEN: [403, 'Please open this page from the Old Drive Checker window.'],
   DB_FULL: [507, planText('DB_FULL')],
-  HELPER_LOST: [503, 'Windows 检查组件没有启动。请关掉程序，再重新打开。重开也没用的话，看看杀毒软件有没有拦截 PowerShell。'],
+  HELPER_LOST: [503, 'The Windows helper didn’t start. Please close the program and open it again. If that doesn’t help, see whether your antivirus is blocking PowerShell.'],
 };
 const fail = (code) => Object.assign(new Error(code), { code });
 
-// 系统文件夹没有看过里面，名字坏掉的读不到大小：都不能写成 0 字节、1970 年
+// System folders were never looked into, and files with broken names have no readable size: neither may be shown as 0 bytes or 1970
 const isKnown = (f) => f.state !== 'SYSTEM' && (f.size !== 0 || f.mtime !== 0);
 
 export function startServer({ db, engine, copier, volumes, token, session, now = Date.now, io = fs, web = WEB }) {
@@ -56,8 +56,8 @@ export function startServer({ db, engine, copier, volumes, token, session, now =
       if (!a.ok) throw Object.assign(fail('BAD_PLACE'), { status: 400, text: planText(a.code) });
       const { vol, rel, real } = a.root;
       let list;
-      try { list = await io.promises.readdir(toIo(vol, rel), { withFileTypes: true }); } catch { throw Object.assign(fail('BAD_PLACE'), { status: 400, text: '打不开这个文件夹，可能没有权限。' }); }
-      // 有些文件夹（比如 OneDrive 里的）在列表里看着像链接，要逐个问清楚
+      try { list = await io.promises.readdir(toIo(vol, rel), { withFileTypes: true }); } catch { throw Object.assign(fail('BAD_PLACE'), { status: 400, text: 'This folder can’t be opened. You may not have permission.' }); }
+      // Some folders (in OneDrive, for example) look like links in the listing, so each one has to be asked about
       const isDir = async (d) => {
         if (!d.isSymbolicLink()) return d.isDirectory();
         try { const st = await io.promises.lstat(toIo(vol, joinName(rel, d.name))); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; }
@@ -94,8 +94,8 @@ export function startServer({ db, engine, copier, volumes, token, session, now =
     'GET /api/files': (q) => {
       const r = engine.files({ dir: id(q.get('dir')), group: q.get('group'), after: id(q.get('after') ?? 0) });
       return { next: r.next, files: r.files.map((f) => { const t = stateText(f.state, f.reason); const known = isKnown(f);
-        const bin = /\\\$RECYCLE\.BIN$/i.test(f.path) ? '里面可能还有删掉的文件，想要的请先还原。' : '';
-        return { ...f, mtime: known ? f.mtime : null, stateText: t.state, reasonText: t.reason + bin, sizeText: known ? bytes(f.size) : '大小没有统计' }; }) };
+        const bin = /\\\$RECYCLE\.BIN$/i.test(f.path) ? 'It may still hold deleted files. Restore the ones you want first.' : '';
+        return { ...f, mtime: known ? f.mtime : null, stateText: t.state, reasonText: t.reason + bin, sizeText: known ? bytes(f.size) : 'Size not counted' }; }) };
     },
     'GET /api/summary': () => {
       const s = engine.summary();
@@ -136,8 +136,8 @@ export function startServer({ db, engine, copier, volumes, token, session, now =
     let after = 0;
     const first = engine.files({ dir: dir.id, group, after, limit: 1000 });
     res.writeHead(200, { ...HEAD, 'Content-Type': 'text/csv; charset=utf-8' });
-    res.write(`\uFEFF${csvLine(['路径', '大小（字节）', '修改时间', '状态', '原因'])}`);
-    if (group === 'unsure') for (const d of engine.dirProblems()) res.write(csvLine([d.path, '', '', '没能进入的文件夹', dirProblemText(d.code).text]));
+    res.write(`\uFEFF${csvLine(['Path', 'Size (bytes)', 'Modified', 'State', 'Reason'])}`);
+    if (group === 'unsure') for (const d of engine.dirProblems()) res.write(csvLine([d.path, '', '', 'Folder that couldn’t be entered', dirProblemText(d.code).text]));
     for (let r = first; ;) {
       res.write(r.files.map((f) => { const t = stateText(f.state, f.reason); const known = isKnown(f); return csvLine([f.path, known ? f.size : '', known ? new Date(f.mtime).toLocaleString('zh-CN') : '', t.state, t.reason]); }).join(''));
       if (r.next === null) break;
@@ -190,7 +190,7 @@ export function startServer({ db, engine, copier, volumes, token, session, now =
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
-      const [status, text] = ERRORS[e.errcode === 13 ? 'DB_FULL' : e.code] ?? [e.status ?? 500, e.text ?? `程序出错（${e.code ?? '未知'}）。`];
+      const [status, text] = ERRORS[e.errcode === 13 ? 'DB_FULL' : e.code] ?? [e.status ?? 500, e.text ?? `The program ran into an error (${e.code ?? 'unknown'}).`];
       if (process.env.JPC_DEBUG && status === 500) console.error(e);
       if (res.headersSent) { res.destroy(); return; }
       json(res, status, { error: { code: e.code ?? 'INTERNAL', text } });

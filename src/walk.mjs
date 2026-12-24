@@ -1,4 +1,4 @@
-// 只读遍历。扫描和最后重走用的是同一个函数。每个名字恰好产出一条记录。
+// Read-only walk. Finding files and the final second look use the same function. Every name yields exactly one record.
 import fs from 'node:fs';
 import { RunError } from './rules.mjs';
 import { fidOf, foldName, hasBadName, identOf, joinName, lastName, lstatDir, toDisplay, toIo } from './winpath.mjs';
@@ -6,10 +6,10 @@ import { fidOf, foldName, hasBadName, identOf, joinName, lastName, lstatDir, toD
 const BIG = { bigint: true };
 const SYSTEM_ITEMS = new Set(['$RECYCLE.BIN', 'SYSTEM VOLUME INFORMATION', 'PAGEFILE.SYS', 'HIBERFIL.SYS', 'SWAPFILE.SYS']);
 const PARALLEL = 32;
-// 迟早会被自动清掉的地方，里面的文件不能算副本。
-// 每块盘的根目录下：老系统、Mac、Linux 的回收站
+// Places that get cleaned up automatically sooner or later. Files in them can't count as copies.
+// At the root of each drive: the recycle bins of old Windows, macOS and Linux
 const BINS = /^(RECYCLER|RECYCLED|\.TRASHES|\.TRASH-\d+)$/;
-// 只在正在用的系统盘上：升级后留下的旧系统、临时文件夹。从旧电脑拷到别的盘上的，Windows 不会去清，照常算副本
+// Only on the system drive in use: the old system left by an upgrade, and the temporary folders. Windows won't clean them when they were copied from an old PC to another drive, so there they count as usual
 const SYSTEM = /^(WINDOWS\.OLD(\.\d+)?|\$WINDOWS\.~(BT|WS)|WINDOWS\\TEMP|USERS\\[^\\]+\\APPDATA\\LOCAL\\(TEMP|MICROSOFT\\WINDOWS\\INETCACHE))$/;
 export function isPassing(vol, rel) {
   const r = foldName(rel);
@@ -17,8 +17,8 @@ export function isPassing(vol, rel) {
 }
 
 /**
- * 依次产出：
- *   {type:'dir', dir}                     dir = {rel, name, ino, born, parent}，父先于子
+ * Yields in order:
+ *   {type:'dir', dir}                     dir = {rel, name, ino, born, parent}, parents before children
  *   {type:'dirProblem', dir, code}
  *   {type:'entry', dir, name, kind, size, mtimeMs, ident, fid, blocks, nameUnsafe}
  */
@@ -26,7 +26,7 @@ export async function* walk(root, { side, isExcluded = () => false, isOwn = () =
   const { vol } = root;
   const stack = [{ dir: { rel: root.rel, name: lastName(root.rel), ino: root.ino, born: root.born, parent: null } }];
 
-  // 任何读取错误都先问一句：盘还在吗？不在就整个停下，不当成单个文件的问题
+  // On any read error, first ask whether the drive is still there. If not, stop everything instead of blaming a single file
   const orLost = async (e) => {
     if (e instanceof RunError) throw e;
     if (!(await online())) throw new RunError('DISK_LOST');
@@ -56,7 +56,7 @@ export async function* walk(root, { side, isExcluded = () => false, isOwn = () =
     }
 
     const items = [];
-    const seen = new Map(); // 名字 -> item，用来识别完全重复的名字
+    const seen = new Map(); // Name -> item, to spot exact duplicate names
     for (const name of names) {
       const dup = seen.get(name);
       if (dup) { dup.unsafe = true; continue; }
@@ -73,7 +73,7 @@ export async function* walk(root, { side, isExcluded = () => false, isOwn = () =
       }));
     }
 
-    // 只差大小写的名字：编号必须各不相同，否则分不清打开的是哪一个
+    // Names that differ only in case: their IDs must all differ, or there's no telling which one gets opened
     const groups = new Map();
     for (const it of items) {
       const k = foldName(it.name);
@@ -97,7 +97,7 @@ export async function* walk(root, { side, isExcluded = () => false, isOwn = () =
       if (st.isDirectory() && !st.isSymbolicLink()) {
         const rel = joinName(dir.rel, it.name);
         if (side === 1 && isExcluded(vol, rel, String(st.ino))) continue;
-        if (isOwn(vol, rel, String(st.ino))) { // 程序自己的记录，核对时一直在写
+        if (isOwn(vol, rel, String(st.ino))) { // The program's own records, which are being written all through the check
           if (side === 0) yield { ...base, kind: 'system', size: 0, mtimeMs: 0, ident: 'system', blocks: 0 };
           continue;
         }

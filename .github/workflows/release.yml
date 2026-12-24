@@ -1,5 +1,5 @@
-# 推送 v 开头的标签时，在 GitHub 的电脑上打包、测试，通过了才发布
-name: 发布
+# When a tag starting with v is pushed, build and test the package on GitHub, and publish it only if the tests pass
+name: Release
 on:
   push:
     tags: ['v*']
@@ -16,13 +16,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.1
-      - name: 打包
+      - name: Build the package
         run: npm run pack
-      - name: 测试要发布的这个包
+      - name: Test the exact package to be published
         env:
           PACK_ZIP: dist/jiupan-checker-win-x64.zip
         run: '& (Resolve-Path dist/node/*/node.exe).Path --disable-warning=ExperimentalWarning --test tools/pack.test.mjs'
-      - name: 发布
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create $env:GITHUB_REF_NAME dist/jiupan-checker-win-x64.zip --verify-tag --title $env:GITHUB_REF_NAME --notes-file .github/release-notes.md

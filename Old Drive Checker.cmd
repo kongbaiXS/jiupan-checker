@@ -11,7 +11,5 @@ runtime\node.exe --no-warnings src\main.mjs
 if errorlevel 1 pause
 exit /b
 :zip
-chcp 65001 >nul
 echo Please extract the whole ZIP first, then run this file from the extracted folder.
-echo 请先把压缩包全部解压，再到解压出来的文件夹里双击它。
 pause

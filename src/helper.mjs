@@ -1,4 +1,4 @@
-// Windows 助手的 Node 端：查云端标记和 USN、列出磁盘、阻止睡眠。一次只发一个请求。
+// The Node side of the Windows helper: looks up cloud flags and USNs, lists disks, prevents sleep. One request at a time.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,9 +10,9 @@ const BATCH = 256;
 
 let spare = null;
 /**
- * 检查组件要在临时文件夹里现场编译，路径里有当前系统编码写不出的字时会失败。这里给它换一个纯英文的位置：
- * 先用默认的个人临时文件夹；它也不行，就在系统临时文件夹里新建一个。名字是随机的，别的账户没法事先占住。
- * 用完是空的，留给系统去清：这个程序里不放任何删除文件的调用。
+ * The helper is compiled on the spot in the temporary folder, which fails when the path has characters the system code page can't write. This finds it a plain ASCII place:
+ * first the default personal temporary folder and, if that won't do either, a new folder in the system's temporary folder. Its name is random, so no other account can claim it in advance.
+ * It is empty afterwards and left for the system to clean up: this program contains no call that deletes files.
  */
 export function plainTemp(env = process.env) {
   const plain = (p) => /^[ -~]+$/.test(p);
@@ -24,10 +24,10 @@ export function plainTemp(env = process.env) {
   return { ...env, TEMP: dir, TMP: dir };
 }
 
-/** retry：上一次没能启动。多半是编译不了，换个位置再试 */
+/** retry: the last start failed, most likely because it couldn't compile, so try another place */
 export function spawnHelper(retry = false, env = process.env) {
   let use = env;
-  if (retry) try { use = plainTemp(env); } catch { /* 换不了就照原样再试一次 */ }
+  if (retry) try { use = plainTemp(env); } catch { /* If there is no other place, just try again as it was */ }
   return spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT], {
     stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: use,
   });
@@ -92,12 +92,12 @@ export function startHelper({ spawnFn = spawnHelper, timeoutMs = 30_000, now = D
     });
   }
 
-  /** 失败一次返回 null（调用方按「没查到」处理），连续第二次失败就抛 HELPER_LOST */
+  /** One failure returns null (the caller treats it as “couldn't be looked up”); a second one in a row throws HELPER_LOST */
   function request(text, check) {
     const job = chain.then(async () => {
       if (stopped) throw new RunError('HELPER_LOST');
       try {
-        if (!child && awake && text[0] !== 'K') await send('K 1'); // 助手重启过，要重新阻止睡眠
+        if (!child && awake && text[0] !== 'K') await send('K 1'); // The helper was restarted, so sleep has to be blocked again
         const parts = await send(text);
         if (!check(parts)) { drop(new Error('helper shape')); throw new Error('helper shape'); }
         failures = 0;
@@ -124,12 +124,12 @@ export function startHelper({ spawnFn = spawnHelper, timeoutMs = 30_000, now = D
         };
       });
     },
-    /** 返回与 ioPaths 等长的 [{attr, usn, at} | null]。null 表示没查到，不能打开那个文件。 */
+    /** Returns [{attr, usn, at} | null], as long as ioPaths. null means it couldn't be looked up, so that file must not be opened. */
     async gate(ioPaths) {
       const out = [];
       for (let i = 0; i < ioPaths.length; i += BATCH) {
         const part = ioPaths.slice(i, i + BATCH);
-        const at = now(); // 取发出请求的时刻，偏早不偏晚
+        const at = now(); // Taken when the request is sent: better too early than too late
         const text = 'G ' + part.map((p) => Buffer.from(p, 'utf8').toString('base64')).join(' ');
         const res = await request(text, (p) => p.length === part.length && p.every((x) => /^(x|[0-9a-f]+),-?\d+$/.test(x)));
         for (let k = 0; k < part.length; k++) {
@@ -141,7 +141,7 @@ export function startHelper({ spawnFn = spawnHelper, timeoutMs = 30_000, now = D
     },
     async keepAwake(on) {
       awake = on;
-      try { await request(`K ${on ? 1 : 0}`, (p) => p[0] === 'ok'); } catch { /* 只影响睡眠，不影响结论 */ }
+      try { await request(`K ${on ? 1 : 0}`, (p) => p[0] === 'ok'); } catch { /* Only affects sleep, not the result */ }
     },
     resetFailures() { failures = 0; },
     stop() { stopped = true; drop(new Error('stopped')); },

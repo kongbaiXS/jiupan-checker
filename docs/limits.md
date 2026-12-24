@@ -1,40 +1,40 @@
-# 限制和细节
+# Limits and details
 
-[← 回到首页](../README.md)
+[← Back to the main page](../README.md)
 
-## 为什么会拦下来问你
+## Why it stops you and asks
 
-怕两边互相作证，最后两份都被删掉。
+The danger is that two places vouch for each other and both end up deleted.
 
-按“清理旧盘”核对过的位置，以后拿来当参照时会先拦下来问你。说过有副本的文件也会一个个记下来，在同一块盘里改名、换文件夹，都不再算作别人的副本。
+If you checked a place with “Clear an old drive” and later use it as a reference, the program stops and asks first. It also remembers every single file it said had a copy. Even if you rename such a file or move it to another folder on the same drive, it no longer counts as a copy of anything else.
 
-要是改了主意，决定留下，分两步：
+If you change your mind and decide to keep that place, there are two steps:
 
-1. 点“不会整个清空它，继续”。这只表示那个文件夹可以当参照，里面说过有副本的文件还是不算。
-2. 核对完，这些文件会按文件夹列出来。勾上会一直留着的那几处，再核对一次。没勾的还是不算；勾了又挪走的，会再问你。
+1. Click “I won't clear all of it, continue”. This only means that the folder may be used as a reference. The files inside that were said to have a copy still don't count.
+2. After the check, those files are listed by folder. Tick the places that will always stay there, then check again. Anything you don't tick still doesn't count. If you tick something and move it away later, you will be asked again.
 
-exFAT、FAT32 的盘没有文件编号，只能靠大小和时间认文件。用 robocopy 这类工具连创建时间一起复制过的，还有克隆出来的盘，它分不清两份谁是谁，会多问你一次。
+exFAT and FAT32 drives have no file IDs, so files can only be recognised by size and dates. If a tool such as robocopy copied the created time as well, or the drive was cloned, the program can't tell which of the two is which, and asks you once more.
 
-## 可能让它看走眼的
+## What can fool it
 
-1. **核对时盘在被使用。** FAT32、exFAT 的盘上，如果有程序改了文件，又把大小和时间改回原样，它发现不了，比如核对期间挂载过的加密容器。
-2. **文件关了还在写。** 极少数程序关掉文件后还在后台写，可能躲过占用检查。
-3. **准备清掉的东西被搬过。** **复制**一份或**挪到另一块盘**，会被当成新文件，可能算作副本。在 exFAT、FAT32 的盘上，15 秒内用它顶替刚挪走或删掉的同名文件，也会这样。准备删的直接删，别搬。
-4. **换了电脑。** “打算清理的位置”只记在这台电脑上，换一台就不知道了。
-5. **两张互为克隆的存储卡。** 轮流插同一个读卡器，会被当成同一张。给其中一张勾过“会留在这里”，对另一张也生效。
-6. **FAT32 转成了 NTFS。** 用 `convert` 转完，文件编号全变了，以前按文件记的不再有效，按文件夹记的也可能失效。请自己确认，参照不是你准备清掉的。
-7. **勾过的文件被换掉。** 在 exFAT、FAT32 的盘上，换成另一份大小、修改时间、创建时间都相同的，它认不出来，还会当作勾过。准备清掉的文件别放进勾过的文件夹。
-8. **装了两个 Windows。** 另一个系统的临时文件夹认不出来，会当成普通文件夹，里面的文件可能算作副本。
+1. **The drive is in use during the check.** On FAT32 and exFAT, it can't notice a program that changes a file and then puts the size and dates back as they were, for example an encrypted container that was mounted during the check.
+2. **A file is still being written after it was closed.** A very small number of programs keep writing in the background after closing a file, which can slip past the in-use check.
+3. **What you plan to clear was moved around.** If you **copy** it or **move it to another drive**, it is seen as new files and may count as a copy. The same happens on exFAT and FAT32 if, within 15 seconds, you use it to replace a file of the same name that you just moved away or deleted. Delete what you plan to delete, and don't move it.
+4. **You switched to another PC.** The places you plan to clear are remembered only on this PC. Another one doesn't know about them.
+5. **Two memory cards that are clones of each other.** If you use them in turn in the same card reader, they look like one card. Ticking “will stay here” for one also applies to the other.
+6. **FAT32 was converted to NTFS.** After using `convert`, every file ID is different, so records kept per file no longer work, and records kept per folder may stop working too. Please make sure yourself that the reference isn't something you plan to clear.
+7. **A ticked file was replaced.** On exFAT and FAT32, if it is swapped for another file with the same size, modified time and created time, the program can't tell and still treats it as ticked. Don't put files you plan to clear into a folder you ticked.
+8. **Two copies of Windows are installed.** The other system's temporary folders aren't recognised. They are treated as ordinary folders, so files in them may count as copies.
 
-## 复制时要知道的
+## About copying
 
-9. 复制时只往自己新建的文件夹里写，不覆盖已有的文件。中途停下，会留下一个名字以 `.未完成` 结尾的文件，它不算副本，可以删掉。
-10. 复制完的核对，读到的可能是系统内存，不是硬盘本身。重要文件复制完，最好安全弹出、重新插上，再核对一次。
-11. 1970 年以前的修改日期，复制时不会保留。内容不受影响。
+9. Copying only writes into a folder the program created itself, and never overwrites existing files. If it stops partway, it leaves a file whose name ends in `.unfinished-copy` (`.未完成` in versions up to 1.1.0). It doesn't count as a copy, and you can delete it.
+10. The verification after copying may read from the system's memory instead of the disk itself. After copying important files, it's best to eject the drive safely, plug it back in and check once more.
+11. Modified dates before 1970 aren't kept when copying. The contents aren't affected.
 
-## 别的
+## Other things
 
-12. 只比文件内容，不比文件名、日期、权限和附加信息。
-13. 有些地方的文件不算副本，因为系统会自动清掉：参照里的回收站、系统盘上升级留下的 `Windows.old`、临时文件夹（`Temp`、`INetCache`）。临时文件夹改到别的盘也认得出，但只认你当前账户用的那个。
-14. 小于约 1 KB 的文件，如果正好在检查和打开之间的几秒里被释放到云端，可能触发一次很小的下载。
-15. 不支持网络位置。
+12. Only file contents are compared, not names, dates, permissions or extra attached data.
+13. Files in some places don't count as copies because Windows cleans them up automatically: recycle bins in the reference, and on the system drive the `Windows.old` folder left by an upgrade and the temporary folders (`Temp`, `INetCache`). Temporary folders that were moved to another drive are recognised too, but only the ones your current account uses.
+14. If a file smaller than about 1 KB happens to be moved to the cloud in the few seconds between being checked and being opened, a very small download may start.
+15. Network locations aren't supported.

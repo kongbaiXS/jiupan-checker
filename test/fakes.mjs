@@ -1,5 +1,5 @@
-// 测试用的假电脑：每个盘符对应临时目录里的一个文件夹。
-// 文件系统操作全是真的（真的锁、硬链接、junction），只有盘号、格式、USN、云端标记可以随意设定。
+// A make-believe PC for the tests: each drive letter is a folder in the temporary directory.
+// All file system operations are real (real locks, hard links, junctions). Only the disk number, format, USN and cloud flag can be set at will.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,16 +17,16 @@ export function createWorld({ drives = {}, base = null, keep = false } = {}) {
   let n = 0;
   for (const [letter, o] of Object.entries(drives)) {
     n++;
-    const d = { letter, guid: `Volume{fake-${letter}}`, fs: 'NTFS', label: `盘${letter}`, size: 1e12, free: 5e11, diskNo: n, bus: 7, usn: true, online: true, serial: BigInt(1000 + n), dir: `${root}\\${letter}`, ...o };
+    const d = { letter, guid: `Volume{fake-${letter}}`, fs: 'NTFS', label: `Drive ${letter}`, size: 1e12, free: 5e11, diskNo: n, bus: 7, usn: true, online: true, serial: BigInt(1000 + n), dir: `${root}\\${letter}`, ...o };
     fs.mkdirSync(d.dir, { recursive: true });
     map.set(letter, d);
   }
   const w = {
     root, drives: map, opens: [], bytesRead: 0, calls: 0,
-    attr: new Map(), // 显示路径 -> 属性，或 null（查不到）
-    onCall: null, // (op, 显示路径) => 抛错或什么都不做
-    patchStat: null, // (显示路径, st) => void
-    patchNames: null, // (显示路径, names) => names
+    attr: new Map(), // Displayed path -> attributes, or null (couldn't be looked up)
+    onCall: null, // (op, displayed path) => throws, or does nothing
+    patchStat: null, // (displayed path, st) => void
+    patchNames: null, // (displayed path, names) => names
     clockSkew: 0,
   };
   w.now = () => Date.now() + w.clockSkew;
@@ -95,7 +95,7 @@ export function createWorld({ drives = {}, base = null, keep = false } = {}) {
     keepAwake: async () => {}, resetFailures: () => {}, stop: () => {},
   };
 
-  // ---- 摆放文件 ----
+  // ---- Putting files in place ----
   w.path = (shown) => locate(shown).real;
   w.write = (shown, data = shown) => {
     const p = w.path(shown);
@@ -110,8 +110,8 @@ export function createWorld({ drives = {}, base = null, keep = false } = {}) {
   w.exists = (shown) => fs.existsSync(w.path(shown));
   w.read = (shown) => fs.readFileSync(w.path(shown));
 
-  // ---- 跑一次程序 ----
-  /** 像 Windows 那样换盘符，也可以连卷 GUID 一起换（存储卡换读卡器） */
+  // ---- Running the program once ----
+  /** Changes a drive letter the way Windows does; optionally the volume GUID too (a memory card in another reader) */
   w.reletter = (from, to, guid) => { const d = map.get(from); map.delete(from); d.letter = to; if (guid) d.guid = guid; map.set(to, d); };
 
   w.boot = ({ session = `s${Math.random()}`, hooks = {}, dbFile = `${root}\\data.db`, pool = null, own = null, temps = [], slowMs } = {}) => {
@@ -151,18 +151,18 @@ export function createWorld({ drives = {}, base = null, keep = false } = {}) {
     };
     return app;
   };
-  w.cleanup = () => { if (!keep) try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* 测试失败时数据库可能还开着，别盖住真正的错误 */ } };
+  w.cleanup = () => { if (!keep) try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* When a test fails the database may still be open; don't hide the real error */ } };
   return w;
 }
 
-/** 建一台假电脑，跑完自动收拾 */
+/** Sets up a make-believe PC and cleans up afterwards */
 export async function withWorld(opts, fn) {
   const w = createWorld(opts);
   const apps = [];
   const boot = w.boot;
   w.boot = (o) => { const a = boot(o); apps.push(a); return a; };
   try { await fn(w); } finally {
-    for (const a of apps) try { await a.close(); } catch { /* 已经关了 */ }
+    for (const a of apps) try { await a.close(); } catch { /* Already closed */ }
     w.cleanup();
   }
 }

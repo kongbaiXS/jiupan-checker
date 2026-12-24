@@ -1,4 +1,4 @@
 import test from 'node:test';
 import { rounds } from './random.mjs';
 
-test('38 随机真删，第 151 到 200 轮', () => rounds(150, 200));
+test('38 random real deletion, rounds 151 to 200', () => rounds(150, 200));

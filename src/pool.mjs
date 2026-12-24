@@ -1,4 +1,4 @@
-// 工作线程池。lane 用来限制同一块硬盘上同时读几个文件。
+// A pool of worker threads. lane limits how many files are read from one disk at the same time.
 import { Worker } from 'node:worker_threads';
 
 export function createPool({ size = 8 } = {}) {
@@ -6,7 +6,7 @@ export function createPool({ size = 8 } = {}) {
   const flag = new Int32Array(abortFlag);
   const idle = [];
   const all = new Set();
-  const lanes = new Map(); // lane -> 正在跑的数量
+  const lanes = new Map(); // lane -> how many are running
   let queue = [];
   let seq = 0;
   let closed = false;
@@ -28,7 +28,7 @@ export function createPool({ size = 8 } = {}) {
     return w;
   }
 
-  // 线程之间传过来的 Buffer 会变成 Uint8Array
+  // A Buffer passed between threads arrives as a Uint8Array
   function revive(r) {
     if (r?.sha) r.sha = Buffer.from(r.sha.buffer, r.sha.byteOffset, r.sha.byteLength);
     return r;
@@ -69,7 +69,7 @@ export function createPool({ size = 8 } = {}) {
         pump();
       });
     },
-    /** 放弃排队和正在跑的任务，它们都以 {r:'aborted'} 结束 */
+    /** Drops queued and running tasks; all of them end with {r:'aborted'} */
     abort() {
       Atomics.add(flag, 0, 1);
       const q = queue;

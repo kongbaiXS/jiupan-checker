@@ -1,4 +1,4 @@
-// 独立的裁判：不用数据库、不用指纹、不用程序里的任何判断，逐字节比较。
+// An independent judge: no database, no fingerprints, none of the program's own logic, just byte-by-byte comparison.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -14,7 +14,7 @@ export function listFiles(dir) {
   return out;
 }
 
-/** 候选里每个文件：参照里（排除候选自己）有没有另一份内容相同、又不是同一个物理文件的 */
+/** For each candidate file: does the reference, without the candidate itself, hold another file with the same contents that isn't the same physical file */
 export function oracle(cand, refs, skip = []) {
   const inside = (p, d) => p === d || p.startsWith(d + '\\');
   const pool = refs.flatMap((r) => listFiles(r)).filter((f) => !f.link && ![cand, ...skip].some((d) => inside(f.p, d)));

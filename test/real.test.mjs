@@ -1,4 +1,4 @@
-// 用真正的助手、线程池和磁盘跑一遍，只在临时目录里。
+// Runs everything with the real helper, thread pool and disks, inside the temporary directory only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-test('真机走一遍：启动程序、核对、停止、复制、单实例', { timeout: 60_000 }, async () => {
+test('a real run: start the program, check, stop, copy, single instance', { timeout: 60_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'jpc-real-'));
   const put = (p, d) => { const f = path.join(dir, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, d); };
   for (let i = 0; i < 120; i++) { put(`old/d${i % 5}/f${i}.txt`, `file ${i}`); put(`lib/${i % 3}/g${i}.dat`, `file ${i}`); }
@@ -16,7 +16,7 @@ test('真机走一遍：启动程序、核对、停止、复制、单实例', { 
   const run = () => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/main.mjs'], { cwd: new URL('..', import.meta.url), env });
   const child = run();
   try {
-    const url = await new Promise((res, rej) => { let t = ''; child.stdout.on('data', (d) => { t += d; const m = /http:\/\/127\.0\.0\.1:\d+\/#\w+/.exec(t); if (m) res(m[0]); }); child.stderr.on('data', (d) => rej(new Error(String(d)))); child.on('exit', () => rej(new Error('退出了'))); });
+    const url = await new Promise((res, rej) => { let t = ''; child.stdout.on('data', (d) => { t += d; const m = /http:\/\/127\.0\.0\.1:\d+\/#\w+/.exec(t); if (m) res(m[0]); }); child.stderr.on('data', (d) => rej(new Error(String(d)))); child.on('exit', () => rej(new Error('it quit'))); });
     const [base, token] = url.split('#');
     const api = async (p, body) => { const r = await fetch(base.slice(0, -1) + p, { method: body ? 'POST' : 'GET', headers: { 'X-Token': token }, body: body && JSON.stringify(body) }); const j = await r.json(); assert.ok(r.ok, JSON.stringify(j)); return j; };
     const until = async (f) => { for (;;) { const s = await api('/api/state'); if (f(s)) return s; await new Promise((r) => { setTimeout(r, 50); }); } };
@@ -37,11 +37,11 @@ test('真机走一遍：启动程序、核对、停止、复制、单实例', { 
     assert.deepEqual([done.status, done.done, done.failed], ['done', 1, 0]);
     r = await check([lib, done.destPath]);
     assert.equal(r.verdict, 'CLEAR');
-    assert.match(r.title, /可以清空这个文件夹，但别格式化或丢掉这块硬盘/);
+    assert.match(r.title, /OK to clear this folder, but don’t format or throw away this disk/);
     const second = run();
     let said = ''; second.stdout.on('data', (d) => { said += d; });
     await new Promise((res) => { second.on('exit', res); });
-    assert.match(said, /已经开着/);
+    assert.match(said, /already open/);
   } finally {
     child.removeAllListeners('exit');
     const gone = new Promise((res) => { child.on('exit', res); });

@@ -1,4 +1,4 @@
-// 唯一会打开用户文件内容的模块：算指纹、双锁复核、复制。
+// The only module that opens the contents of user files: fingerprints, double-lock verification, copying.
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parentPort, workerData } from 'node:worker_threads';
@@ -7,7 +7,7 @@ import { clip, identOf } from './winpath.mjs';
 
 const BIG = { bigint: true };
 const LOCK_WAITS = [200, 1000, 3000];
-const FLUSH = 64 * 1024 * 1024; // 复制时每写这么多就落盘一次
+const FLUSH = 64 * 1024 * 1024; // Flush to disk each time this much has been copied
 const nap = new Int32Array(new SharedArrayBuffer(4));
 
 export const realEnv = {
@@ -22,10 +22,10 @@ const buffer = () => (shared ??= Buffer.allocUnsafeSlow(READ_BUF));
 const expired = (t, env) => !(env.now() - t.gateAt <= GATE_TTL);
 
 function closeQuiet(io, fd) {
-  if (fd !== null) try { io.closeSync(fd); } catch { /* 只读句柄 */ }
+  if (fd !== null) try { io.closeSync(fd); } catch { /* Read-only handle */ }
 }
 
-/** 顺着读完一个已打开的文件，返回 {bytes, sha} 或 {stop} */
+/** Reads an open file to its end. Returns {bytes, sha} or {stop} */
 function digest(fd, size, io, env, onChunk) {
   const hash = createHash('sha256');
   const buf = buffer();
@@ -46,7 +46,7 @@ function digest(fd, size, io, env, onChunk) {
 /** t: {path, ident, idFields, size, blocks, fs, mtimeMs, gateAt} */
 export function hashFile(t, io = fs, env = realEnv) {
   if (t.fs !== 'NTFS') {
-    // FAT 系的时间精度低，刚写过的文件等一等再读
+    // FAT file times are coarse, so a freshly written file gets a moment before it is read
     const age = env.now() - t.mtimeMs;
     if (age >= 0 && age < FRESH_WRITE_MS) env.sleep(FRESH_WRITE_MS - age);
   }
@@ -72,7 +72,7 @@ export function hashFile(t, io = fs, env = realEnv) {
   }
 }
 
-/** 独占打开。被占用时隔一会儿再试。返回 fd，或 'busy' / 'gone' */
+/** Opens exclusively, retrying a little later when in use. Returns an fd, or 'busy' / 'gone' */
 function lock(path, io, env) {
   for (let i = 0; ; i++) {
     try { return io.openSync(path, fs.constants.O_RDONLY | EXLOCK); } catch (e) {
@@ -83,7 +83,7 @@ function lock(path, io, env) {
   }
 }
 
-/** 持锁时再普通打开一次，必须被拒绝。能打开说明这块盘不执行独占规则，锁不算数。 */
+/** Opens it normally once more while the lock is held, which must be refused. If that works, the drive doesn't enforce exclusive access and the lock means nothing. */
 function lockIsReal(path, io) {
   let fd = null;
   try { fd = io.openSync(path, fs.constants.O_RDONLY); return false; } catch (e) { return e.code === 'EBUSY'; } finally { closeQuiet(io, fd); }
@@ -109,7 +109,7 @@ function provePairOnce(c, w, io, env) {
     if (!lockIsReal(w.path, io)) return 'no_lock';
     try { fc = io.openSync(c.path, fs.constants.O_RDONLY | EXLOCK); } catch (e) {
       if (e.code !== 'EBUSY') return 'c_changed';
-      // 可能是别的程序占着 c，也可能 c 和 w 就是同一个文件。放开 w 再试 c。
+      // Another program may hold c, or c and w may be the very same file. Let go of w and try c again.
       closeQuiet(io, fw);
       fw = null;
       const b = lock(c.path, io, env);
@@ -128,7 +128,7 @@ function provePairOnce(c, w, io, env) {
   }
 }
 
-/** 同时独占打开候选和副本，证明它们是两个不同的、此刻没人在写的文件 */
+/** Opens the candidate and the copy exclusively at the same time, proving they are two different files that nobody is writing to right now */
 export function provePair(c, w, io = fs, env = realEnv) {
   const r = provePairOnce(c, w, io, env);
   if (r !== 'maybe_same') return r;
@@ -136,7 +136,7 @@ export function provePair(c, w, io = fs, env = realEnv) {
   return again === 'maybe_same' ? 'same_file' : again;
 }
 
-/** g: {cands:[t], wits:[t], witTotal}。返回 [{id, proof, witnessId}] */
+/** g: {cands:[t], wits:[t], witTotal}. Returns [{id, proof, witnessId}] */
 export function proveGroup(g, io = fs, env = realEnv) {
   const bad = new Set();
   return g.cands.map((c) => {
@@ -155,7 +155,7 @@ export function proveGroup(g, io = fs, env = realEnv) {
   });
 }
 
-/** t: {src:{path,ident,...}, destDir, name, mtimeMs}。只写自己新建的文件，绝不覆盖。 */
+/** t: {src:{path,ident,...}, destDir, name, mtimeMs}. Only writes files it created itself, never overwrites. */
 export function copyOne(t, io = fs, env = realEnv) {
   const { src } = t;
   if (expired(src, env)) return { r: 'expired' };
@@ -170,7 +170,7 @@ export function copyOne(t, io = fs, env = realEnv) {
     if (src.blocks > 0 && Number(st.blocks) === 0 && src.size > 0) return { r: 'failed', code: 'CLOUD' };
     let temp = null;
     for (let i = 1; i <= 9 && to === null; i++) {
-      temp = `${t.destDir}\\${clip(t.name, 200)}.未完成${i === 1 ? '' : i}`; // Windows 的名字最多 255 个字
+      temp = `${t.destDir}\\${clip(t.name, 200)}.unfinished-copy${i === 1 ? '' : i}`; // Windows names hold at most 255 characters
       try { to = io.openSync(temp, 'wx'); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     }
     if (to === null) return { r: 'failed', code: 'EEXIST' };
@@ -178,7 +178,7 @@ export function copyOne(t, io = fs, env = realEnv) {
     const d = digest(from, src.size, io, env, (part) => {
       for (let off = 0; off < part.length;) off += io.writeSync(to, part, off, part.length - off);
       loose += part.length;
-      if (loose >= FLUSH) { io.fsyncSync(to); loose = 0; } // 边写边落盘，进度才是真的，不会最后停住很久
+      if (loose >= FLUSH) { io.fsyncSync(to); loose = 0; } // Flush while writing, so the progress is real and it doesn't hang for long at the end
     });
     if (d.stop) return { r: d.stop === 'aborted' ? 'aborted' : 'failed', code: 'CHANGED' };
     if (t.mtimeMs !== null) io.futimesSync(to, t.mtimeMs / 1000, t.mtimeMs / 1000);

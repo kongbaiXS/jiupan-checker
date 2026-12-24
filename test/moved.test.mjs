@@ -1,4 +1,4 @@
-// 说过「可以清空」的文件，挪到哪里、改成什么名字、盘符怎么变，都不能再当别人的副本。
+// A file once called OK to clear can never serve as another file's copy again, wherever it is moved, whatever it is renamed to and however drive letters change.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,25 +7,25 @@ import { withWorld } from './fakes.mjs';
 
 const KINDS = { NTFS: { fs: 'NTFS' }, exFAT: { fs: 'exFAT', usn: false }, FAT32: { fs: 'FAT32', usn: false } };
 const mv = (w, a, b) => fs.renameSync(w.path(a), w.path(b));
-const E = (name, fn) => { for (const [k, o] of Object.entries(KINDS)) test(`${k}：${name}`, () => withWorld({ drives: { E: o, F: {}, G: {} } }, (w) => fn(w, w.boot(), k))); };
-/** 每个问题都答「会保留」 */
+const E = (name, fn) => { for (const [k, o] of Object.entries(KINDS)) test(`${k}: ${name}`, () => withWorld({ drives: { E: o, F: {}, G: {} } }, (w) => fn(w, w.boot(), k))); };
+/** Answers “I'll keep it” to every question */
 const agree = (app) => { const s = app.engine.summary(); for (const x of s.skipped) app.engine.revoke(x.runId); if (s.moved.length) app.engine.keepMoved(s.moved.map((m) => m.key)); };
 const verdict = async (app, cand, refs) => { const r = await app.check({ cand, refs }); assert.ok(r.view, JSON.stringify(r.problems)); app.engine.revoke(r.view.id); return r.view.verdict; };
 
-E('绿色子文件夹先拖进「待删」', async (w, app) => {
+E('a green subfolder is first dragged into a “to delete” folder', async (w, app) => {
   w.write('E:\\旧\\照片\\1', 'one'); w.write('E:\\旧\\合同', 'only'); w.write('F:\\备份\\1', 'one');
   assert.equal((await app.check({ cand: 'E:\\旧', refs: ['F:\\备份'] })).view.verdict, 'KEEP');
   w.mkdir('E:\\待删'); mv(w, 'E:\\旧\\照片', 'E:\\待删\\照片');
   for (const ref of ['E:\\', 'E:\\待删', 'E:\\待删\\照片']) assert.equal(await verdict(app, 'F:\\备份', [ref]), 'KEEP', ref);
   const [m] = app.engine.summary().moved;
   assert.deepEqual([m.path, m.names, m.was, m.count], ['E:\\待删\\照片', ['1'], 'E:\\旧', 1]);
-  assert.match(movedText(m), /核对 E:\\旧 时说过可以清空/);
+  assert.match(movedText(m), /[Cc]alled OK to clear when you checked E:\\旧 on/);
   app.engine.keepMoved([m.key]);
   assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'CLEAR');
-  assert.deepEqual((await app.check({ cand: 'F:\\备份', refs: ['E:\\旧'] })).problems, ['REF_PROMISED'], '只放过那几个文件，不放过整个文件夹');
+  assert.deepEqual((await app.check({ cand: 'F:\\备份', refs: ['E:\\旧'] })).problems, ['REF_PROMISED'], 'only those files are let through, not the whole folder');
 });
 
-E('全选里面的文件拖走，或中途改名', async (w, app) => {
+E('all the files inside are dragged away, or renamed midway', async (w, app) => {
   w.write('E:\\旧\\1', 'one'); w.write('E:\\旧\\2', 'two'); w.write('F:\\备份\\1', 'one'); w.write('F:\\备份\\2', 'two');
   assert.equal((await app.check({ cand: 'E:\\旧', refs: ['F:\\备份'] })).view.verdict, 'CLEAR');
   w.mkdir('E:\\待删'); mv(w, 'E:\\旧\\1', 'E:\\待删\\换了名字');
@@ -41,14 +41,14 @@ E('全选里面的文件拖走，或中途改名', async (w, app) => {
   assert.equal(run.counts.verified, 0);
 });
 
-E('两个文件夹互换名字', async (w, app) => {
+E('two folders swap names', async (w, app) => {
   w.write('E:\\照片\\1', 'one'); await new Promise((r) => { setTimeout(r, 20); }); w.write('E:\\整理\\1', 'one');
   assert.equal((await app.check({ cand: 'E:\\照片', refs: ['E:\\整理'] })).view.verdict, 'CLEAR');
   mv(w, 'E:\\照片', 'E:\\照片_旧'); mv(w, 'E:\\整理', 'E:\\照片');
   assert.equal((await app.check({ cand: 'E:\\照片', refs: ['E:\\'] })).view.verdict, 'KEEP');
 });
 
-E('改名后原名给了新文件夹：不拿新文件夹来问，留下新的也不影响旧的', async (w, app, k) => {
+E('renamed, and the old name goes to a new folder: the new folder is not asked about, and keeping it does not affect the old one', async (w, app, k) => {
   w.write('E:\\照片\\1', 'one'); w.write('F:\\备份\\1', 'one');
   await app.check({ cand: 'E:\\照片', refs: ['F:\\备份'] });
   mv(w, 'E:\\照片', 'E:\\照片_可删'); await new Promise((r) => { setTimeout(r, 20); }); w.write('E:\\照片\\2026', 'new');
@@ -58,14 +58,14 @@ E('改名后原名给了新文件夹：不拿新文件夹来问，留下新的�
   assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'KEEP');
   const { skipped, moved } = app.engine.summary();
   assert.deepEqual([...skipped, ...moved].map((m) => m.path), ['E:\\照片_可删']);
-  if (k === 'NTFS') { // 有文件编号，整个文件夹都认得出；直接选它，说的也是现在的位置
+  if (k === 'NTFS') { // With file IDs the whole folder is recognised; picking it directly also names where it is now
     assert.equal(skipped[0].was, 'E:\\照片');
     const p = (await app.engine.makePlan({ mode: 'clean', cand: 'F:\\备份', refs: ['E:\\照片_可删'] })).problems[0];
     assert.deepEqual([p.path, p.was], ['E:\\照片_可删', 'E:\\照片']);
-    assert.match(planText(p.code, p), /当时的位置是 E:\\照片/);
+    assert.match(planText(p.code, p), /it was at E:\\照片 then/);
   }
   agree(app);
-  if (k === 'NTFS') { // 不会整个清空，不等于里面的都留着：文件还要再问一次
+  if (k === 'NTFS') { // Not clearing all of it doesn't mean everything inside stays: the files are asked about once more
     assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'KEEP');
     assert.deepEqual([app.engine.summary().skipped.length, app.engine.summary().moved.map((m) => m.path)], [0, ['E:\\照片_可删']]);
     agree(app);
@@ -73,7 +73,7 @@ E('改名后原名给了新文件夹：不拿新文件夹来问，留下新的�
   assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'CLEAR');
 });
 
-E('盘符变了，提示写现在的盘符；同一文件夹核对几次，点一次就不再问整个文件夹', async (w, app) => {
+E('the drive letter changed, so the notice shows the current one; after several checks of one folder, one click settles the whole folder', async (w, app) => {
   w.write('E:\\照片\\1', 'one'); w.write('F:\\备份\\1', 'one');
   let last;
   for (let i = 0; i < 3; i++) last = await app.check({ cand: 'E:\\照片', refs: ['F:\\备份'] });
@@ -90,7 +90,7 @@ E('盘符变了，提示写现在的盘符；同一文件夹核对几次，点�
   assert.equal(await verdict(app, 'F:\\备份', ['H:\\']), 'CLEAR');
 });
 
-E('说了不会整个清空，里面说过可以清空的文件仍要一处处勾选', async (w, app) => {
+E('after saying it will not all be cleared, files inside that were called OK to clear still have to be ticked place by place', async (w, app) => {
   w.write('E:\\旧\\1', 'one'); w.write('E:\\旧\\2', 'two'); w.write('F:\\备份\\1', 'one'); w.write('F:\\备份\\2', 'two');
   const first = await app.check({ cand: 'E:\\旧', refs: ['F:\\备份'] });
   w.mkdir('E:\\待删'); mv(w, 'E:\\旧\\1', 'E:\\待删\\1');
@@ -104,25 +104,25 @@ E('说了不会整个清空，里面说过可以清空的文件仍要一处处�
   assert.deepEqual([c.verified, c.only], [1, 1]);
 });
 
-test('克隆盘：和原盘分不清，一样先问；勾选只对这一块盘有效', () => withWorld({ drives: { E: { ...KINDS.exFAT, serial: 7n }, F: {}, G: { ...KINDS.exFAT, serial: 7n } } }, async (w) => {
+test('cloned drive: can not be told from the original, so it is asked about too; a tick counts only for that drive', () => withWorld({ drives: { E: { ...KINDS.exFAT, serial: 7n }, F: {}, G: { ...KINDS.exFAT, serial: 7n } } }, async (w) => {
   w.write('E:\\照片\\1', 'one'); w.write('F:\\备份\\1', 'one');
   fs.cpSync(w.path('E:\\照片').slice(4), w.path('G:\\照片').slice(4), { recursive: true });
-  w.patchStat = (p, st) => { if (/^[EG]:\\照片/.test(p)) { st.birthtimeNs = 5n; st.mtimeNs = 5n; } }; // 克隆连创建时间都一样
+  w.patchStat = (p, st) => { if (/^[EG]:\\照片/.test(p)) { st.birthtimeNs = 5n; st.mtimeNs = 5n; } }; // A clone even has the same created time
   w.drives.get('G').online = false;
   const app = w.boot();
   assert.equal((await app.check({ cand: 'E:\\照片', refs: ['F:\\备份'] })).view.verdict, 'CLEAR');
   w.drives.get('G').online = true; await app.volumes.refresh();
-  assert.equal(await verdict(app, 'F:\\备份', ['G:\\']), 'KEEP', '原盘插着也要问，读卡器换了槽位时卷编号会互换');
+  assert.equal(await verdict(app, 'F:\\备份', ['G:\\']), 'KEEP', 'asked even with the original plugged in, since volume numbers swap when the reader slots do');
   w.drives.get('E').online = false; await app.volumes.tick();
   assert.equal(await verdict(app, 'F:\\备份', ['G:\\照片']), 'KEEP');
-  assert.match(movedText(app.engine.summary().moved[0]), /分不清是不是同一份/);
+  assert.match(movedText(app.engine.summary().moved[0]), /no way to tell whether/);
   agree(app);
   assert.equal(await verdict(app, 'F:\\备份', ['G:\\照片']), 'CLEAR');
   w.drives.get('E').online = true; await app.volumes.refresh();
-  assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'KEEP', '原来那块不受影响');
+  assert.equal(await verdict(app, 'F:\\备份', ['E:\\']), 'KEEP', 'the original drive is not affected');
 }));
 
-test('在同一块 exFAT 盘上连创建时间一起复制的那份：分不清，所以问一次；说了会保留，以后就不再问', () => withWorld({ drives: { E: KINDS.exFAT, F: {} } }, async (w) => {
+test('copied on the same exFAT drive with its created time: can not be told apart, so it is asked about once; after saying it stays, never again', () => withWorld({ drives: { E: KINDS.exFAT, F: {} } }, async (w) => {
   w.write('E:\\旧\\1', 'one'); w.write('E:\\新\\1', 'one');
   w.patchStat = (p, st) => { if (p.endsWith('\\1')) { st.birthtimeNs = 5n; st.mtimeNs = 5n; } };
   const app = w.boot();
@@ -130,12 +130,12 @@ test('在同一块 exFAT 盘上连创建时间一起复制的那份：分不清�
   assert.equal(await go(), 'CLEAR');
   assert.equal(await go(), 'KEEP');
   const [m] = app.engine.summary().moved;
-  assert.match(movedText(m), /分不清是不是同一份/);
+  assert.match(movedText(m), /no way to tell whether/);
   app.engine.keepMoved([m.key]);
   for (let i = 0; i < 2; i++) assert.equal(await go(), 'CLEAR');
 }));
 
-test('失败后不沿用没有改动记录的指纹；磁盘满了说清楚，之后还能继续用', () => withWorld({ drives: { E: KINDS.exFAT, F: {} } }, async (w) => {
+test('after a failure, fingerprints without a change journal are not reused; a full disk is explained clearly and the program keeps working afterwards', () => withWorld({ drives: { E: KINDS.exFAT, F: {} } }, async (w) => {
   w.write('E:\\old\\box', 'AAAA'); w.write('F:\\lib\\box', 'AAAA');
   w.patchStat = (p, st) => { if (p === 'E:\\old\\box') { st.mtimeNs = 1n; st.ctimeNs = 1n; } };
   let trip = true;
@@ -150,12 +150,12 @@ test('失败后不沿用没有改动记录的指纹；磁盘满了说清楚，�
   app.db.exec(`PRAGMA max_page_count=${pages}`);
   const full = await app.check({ cand: 'E:\\many', refs: ['F:\\lib'] });
   assert.equal(full.view.status, 'failed');
-  assert.match(full.view.detail, /满了/);
+  assert.match(full.view.detail, /is full/);
   app.db.exec('PRAGMA max_page_count=1000000');
   assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] })).view.verdict, 'KEEP');
 }));
 
-test('复核花了一个多小时，结论出来时仍是新鲜的', () => withWorld({ drives: { E: {}, F: {} } }, async (w) => {
+test('verification took over an hour, and the result is still fresh when it comes out', () => withWorld({ drives: { E: {}, F: {} } }, async (w) => {
   w.write('E:\\old\\a', 'a'); w.write('F:\\lib\\a', 'a');
   const app = w.boot({ hooks: { afterProve: async (ctx) => { for (let i = 0; i < 400; i++) { w.clockSkew += 10_000; for (const [k] of ctx.epochs) await app.volumes.isOnline(k); } } } });
   assert.equal((await app.check({ cand: 'E:\\old', refs: ['F:\\lib'] })).view.fresh, true);

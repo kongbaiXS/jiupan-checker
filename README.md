@@ -1,82 +1,82 @@
 <div align="center">
 
-# 旧盘核对器
+# Old Drive Checker
 
-**清空旧硬盘之前，先查一遍：里面的东西，别处是不是都有了？**
+**Before you clear an old drive, find out whether everything on it already exists somewhere else.**
 
-<sub>Windows 11 · 不用安装 · 解压就能用 · 不联网</sub>
+<sub>Windows 11 · No installation · Just extract and run · Works offline</sub>
 
-[下载](#下载) · [怎么用](#怎么用) · [注意事项](#注意事项) · [常见问题](#常见问题)
+[Download](#download) · [How to use it](#how-to-use-it) · [Keep in mind](#keep-in-mind) · [FAQ](#faq)
 
 </div>
 
-![核对结果：旧盘的 67 个文件里，有 3 个只在这里](docs/screenshot.png)
+![A result: of the 67 files on an old drive, 3 are only here](docs/screenshot.png)
 
-- **看内容，不看名字**：文件改过名、换过文件夹，照样认得出来。
-- **只查不删**：不删、不移、不改你的文件，清空要你自己动手。
-- **缺的能补**：只在旧盘上的文件，点一下就能复制出来，复制完会核对。
-- **拿不准就直说**：读不了的、被占用的、只在云端的，都单独列出来，不算有副本。
-- **反过来也能用**：查查哪些文件还没备份。
+- **Looks at contents, not names**: files are recognised even if they were renamed or moved to another folder.
+- **Only checks, never deletes**: it doesn't delete, move or change your files. Clearing the drive is up to you.
+- **Fills the gaps**: files that exist only on the old drive can be copied out with one click, and the copies are verified.
+- **Says so when it isn't sure**: files that are unreadable, in use or online only are listed separately and never count as having a copy.
+- **Works the other way round too**: find out which files aren't backed up yet.
 
-## 下载
+## Download
 
-[点这里下载压缩包](https://github.com/kongbaiXS/jiupan-checker/releases/latest/download/jiupan-checker-win-x64.zip)（约 40 MB），全部解压，不用装别的。
+[Download the ZIP](https://github.com/kongbaiXS/jiupan-checker/releases/latest/download/jiupan-checker-win-x64.zip) (about 40 MB) and extract all of it. Nothing else to install.
 
-里面自带官方的 Node.js，只给它自己用，不会装到系统里。电脑上已经有 Node.js 26.15 或更新的版本，也可以下[不带 Node.js 的小包](https://github.com/kongbaiXS/jiupan-checker/archive/refs/heads/main.zip)。
+It includes the official Node.js, which only this program uses and which isn't installed on your system. If you already have Node.js 26.15 or newer, you can also get [the small package without Node.js](https://github.com/kongbaiXS/jiupan-checker/archive/refs/heads/main.zip).
 
-## 怎么用
+## How to use it
 
-1. 双击 `旧盘核对器.cmd`，浏览器会自己打开。黑色窗口别关，关了就退出了。
-2. 选“清理旧盘”，或者“检查备份”。
-3. 填要检查的位置，再填参照位置，也就是去哪里找副本。参照只选你会一直留着的地方。
-4. 点“开始核对”，等它跑完。
+1. Double-click `Old Drive Checker.cmd`. Your browser opens by itself. Keep the black window open: closing it quits the program.
+2. Choose “Clear an old drive” or “Check a backup”.
+3. Enter the place to check, then the reference, which is where to look for copies. Only pick places you are going to keep.
+4. Click “Start checking” and wait for it to finish.
 
-清理旧盘时，结果有这几种：
+When you are clearing an old drive, these are the possible results:
 
-| 结果 | 意思 | 接下来 |
+| Result | What it means | What to do next |
 | --- | --- | --- |
-| **可以清空**（绿色） | 每个文件在参照里都有内容一样的副本，而且逐对复核过 | 可以清了 |
-| **先别清空**（橙色） | 有文件只在这里 | 点“把只在这里的文件复制出来”，再点“加入参照，重新核对” |
-| **没能确认** | 有文件读不了、正被占用，或只在云端 | 页面会写原因和办法 |
+| **OK to clear** (green) | Every file has a copy with the same contents in the reference, and each pair was verified | You can clear it |
+| **Don't clear it yet** (orange) | Some files are only here | Click “Copy out the files that are only here”, then “Add as a reference and check again” |
+| **Couldn't be confirmed** | Some files are unreadable, in use or online only | The page tells you why and what to do |
 
-## 注意事项
+## Keep in mind
 
-- **核对时别用这块盘。** 停止后到重新开始之前也别用。
-- **要清的东西别搬来搬去。** 复制一份，或者挪到另一块盘，程序会当成新文件，可能误算成副本。
-- **绿色只管当时。** 之后动过任何一边，就重新核对。绿色最多留 60 分钟，拔盘、睡眠、重开程序、开始下一次核对也会失效。
-- **写着“副本在同一块硬盘”的**，可以清这个文件夹，但别格式化或扔掉这块硬盘。
-- **参照要是自动同步来的**，这边清空，那边可能跟着删。
-- **换台电脑，它就不记得了。** 你在这台上打算清掉哪里，那台不知道。
-- **重要的盘，看到绿色也先留一阵再清。**
+- **Don't use the drive while it is being checked.** If you stop a check, don't use it until you start again either.
+- **Don't move around what you plan to clear.** If you copy it, or move it to another drive, the program sees new files and may wrongly count them as copies.
+- **Green is only valid for that moment.** If anything changes on either side, check again. Green lasts 60 minutes at most, and also ends when you unplug a drive, the PC sleeps, you restart the program or you start another check.
+- **If it says the copies are on the same disk**, you can clear the folder, but don't format or throw away that disk.
+- **If the reference is synced automatically**, clearing this side may delete the files there too.
+- **It doesn't remember across PCs.** Another PC doesn't know what you plan to clear on this one.
+- **For an important drive, wait a while before clearing it, even when it's green.**
 
-还有些少见的情况会让它看走眼，都写在[限制和细节](docs/limits.md)里。清重要的盘之前，建议看一遍。
+A few rare situations can still fool it. They are all listed in [Limits and details](docs/limits.md). Please read that before you clear an important drive.
 
-## 常见问题
+## FAQ
 
-**要查多久？**
+**How long does a check take?**
 
-看硬盘多快、文件多大。两边大小对得上的文件，它要从头到尾读一遍。中途可以停，没拔过盘的话，再开始时读过的不用重读。
+It depends on how fast the disks are and how big the files are. Files whose size matches something on the other side are read from start to finish. You can stop partway. As long as you haven't unplugged the drive, what was already read isn't read again.
 
-**为什么有时候会拦下来，问我能不能用这个参照？**
+**Why does it sometimes stop me and ask whether I can use this reference?**
 
-因为你以前按“清理旧盘”查过它。怕的是两边互相作证，最后两份都被删掉。确定会留着，就点“不会整个清空它，继续”。[详细说明](docs/limits.md#为什么会拦下来问你)
+Because you once checked that place with “Clear an old drive”. The danger is that two places vouch for each other and both end up deleted. If you are sure you'll keep it, click “I won't clear all of it, continue”. [More about this](docs/limits.md#why-it-stops-you-and-asks)
 
-**OneDrive 里的文件能查吗？**
+**Can it check files in OneDrive?**
 
-只在云端的不会去打开，算“没能确认”。想查，先下载到电脑上。
+Online-only files are never opened and count as “couldn't be confirmed”. To check them, download them to this PC first.
 
-**靠得住吗？**
+**Can I trust it?**
 
-有 181 条自动测试。真盘试过电脑自己的硬盘和一个 FAT32 的 U 盘：核对、来回复制、读到一半直接拔掉，没出现过错误的“可以清空”。
+There are 181 automated tests. On real hardware it was tried with a PC's built-in disk and a FAT32 USB stick: checking, copying back and forth, and pulling the stick out in the middle of reading. It never showed a wrong “OK to clear”.
 
-还没在真盘上试过：exFAT、OneDrive 里只在云端的文件、克隆盘、FAT32 转成 NTFS、往盘里复制到一半时拔掉、盘连着但一直没反应。
+Not yet tried on real drives: exFAT, online-only files in OneDrive, cloned drives, FAT32 converted to NTFS, unplugging while copying to a drive, and a drive that stays connected but never responds.
 
-**记录存在哪？**
+**Where are the records kept?**
 
-在 `%USERPROFILE%\.jiupan-checker`，粘贴到资源管理器的地址栏就能打开。里面有文件名、文件夹路径和文件指纹，没有文件内容。想清空记录，先关掉程序再删这个文件夹，不过它也会忘掉你打算清理哪些地方。
+In `%USERPROFILE%\.jiupan-checker`. Paste that into File Explorer's address bar to open it. It holds file names, folder paths and file fingerprints, but no file contents. To erase the records, close the program and delete that folder. It will then also forget which places you plan to clear.
 
-## 反馈
+## Feedback
 
-有问题或者建议，提 [Issue](https://github.com/kongbaiXS/jiupan-checker/issues)。
+Questions or suggestions? Open an [issue](https://github.com/kongbaiXS/jiupan-checker/issues).
 
-想自己改也行，没有依赖。要先装 [Node.js](https://nodejs.org/zh-cn/download)，改完用 `npm test` 跑一遍测试，要一两分钟。`npm run pack` 会打出自带 Node.js 的压缩包。
+You are welcome to change it yourself. There are no dependencies. Install [Node.js](https://nodejs.org/en/download) first, and run `npm test` after your changes, which takes a minute or two. `npm run pack` builds the ZIP that includes Node.js.

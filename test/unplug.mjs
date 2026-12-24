@@ -1,4 +1,4 @@
-// 22 在每一次磁盘操作时断盘，看会不会冒出结论
+// 22 Disconnects the disk at every single disk access, to see whether a result ever slips out
 import assert from 'node:assert/strict';
 import { withWorld, EF } from './fakes.mjs';
 
@@ -10,7 +10,7 @@ export const unplugEverywhere = (letter) => withWorld(EF, async (w) => {
   app.engine.start(await plan()); w.calls = 0; await app.engine.idle();
   const all = w.calls;
   assert.equal(app.engine.view().verdict, 'CLEAR');
-  assert.ok(all > 60, `只有 ${all} 次调用`);
+  assert.ok(all > 60, `only ${all} calls`);
   const phases = new Set();
   let late = 0;
   for (let n = 1; n < all; n++) {
@@ -28,15 +28,15 @@ export const unplugEverywhere = (letter) => withWorld(EF, async (w) => {
     await app.volumes.tick();
     if (!dropped) continue;
     if (v.status === 'concluded') {
-      // 最后一次在线检查之后才断开：结论在断开前已经成立，但下一次检查必须让它失效
+      // Disconnected only after the last online check: the result was already valid before that, but the next check has to void it
       late++;
-      assert.equal(app.engine.view().fresh, false, '断盘后结论还亮着');
+      assert.equal(app.engine.view().fresh, false, 'the result is still lit after disconnecting');
       continue;
     }
-    assert.equal(v.status, 'failed', `第 ${n} 次调用时断盘：${v.status} ${v.title}`);
-    assert.match(v.detail, /磁盘断开过/);
+    assert.equal(v.status, 'failed', `disconnected at call ${n}: ${v.status} ${v.title}`);
+    assert.match(v.detail, /disk was disconnected/);
     assert.equal(v.verdict, null);
   }
   assert.deepEqual([...phases].sort(), ['conclude', 'prove', 'read', 'recheck', 'scan']);
-  assert.ok(late <= 6, `有 ${late} 次断盘没被当场发现`);
+  assert.ok(late <= 6, `${late} disconnects were not noticed on the spot`);
 });

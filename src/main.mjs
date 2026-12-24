@@ -1,4 +1,4 @@
-// 双击 .cmd 后从这里开始：只允许开一个，启动本机网页，打开浏览器。
+// Double-clicking the .cmd starts here: allow one instance only, start the local web page, open the browser.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const HOME = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-// 放在用户文件夹里，不放在程序旁边：下载了两份程序时，也要共用同一份「打算清理的位置」
+// Kept in the user's folder, not next to the program: two downloaded copies have to share the same list of places due to be cleared
 const DATA = process.env.JPC_DATA_DIR ?? path.join(os.homedir(), '.jiupan-checker');
 const INSTANCE = path.join(DATA, 'instance.json');
 
@@ -19,11 +19,11 @@ function open(target) {
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 26 || (major === 26 && minor < 15)) {
   open(path.join(HOME, 'web', 'need-node.html'));
-  console.error(`需要 Node.js 26.15 或更新的版本，现在是 ${process.versions.node}。`);
+  console.error(`Node.js 26.15 or newer is needed. This is ${process.versions.node}.`);
   process.exit(1);
 }
 
-/** 已经开着一个时，直接打开它的页面 */
+/** When one is already open, just open its page */
 async function alreadyRunning() {
   try {
     const { port, token } = JSON.parse(fs.readFileSync(INSTANCE, 'utf8'));
@@ -36,7 +36,7 @@ async function alreadyRunning() {
 
 async function main() {
   fs.mkdirSync(DATA, { recursive: true });
-  if (await alreadyRunning()) { console.log('旧盘核对器已经开着，页面已打开。'); return; }
+  if (await alreadyRunning()) { console.log('Old Drive Checker is already open. Its page has been opened.'); return; }
 
   const [{ openDb }, { startHelper }, { createVolumes }, { createPool }, { createEngine }, { createCopier }, { startServer }] = await Promise.all(
     ['db', 'helper', 'volumes', 'pool', 'engine', 'copyout', 'server'].map((m) => import(`./${m}.mjs`)));
@@ -46,10 +46,10 @@ async function main() {
   for (let i = 0; !db; i++) {
     try { db = openDb(path.join(DATA, 'data.db'), { session }); } catch (e) {
       if (e.errcode !== 5) throw e;
-      // 手快双击了两次：另一个还在启动，等它好了直接打开它的页面
-      if (i >= 30) { console.error('另一个旧盘核对器正在使用数据，但没有回应。请先关掉它的窗口。'); process.exitCode = 1; return; }
+      // Double-clicked twice in a hurry: the other one is still starting, so wait for it and then open its page
+      if (i >= 30) { console.error('Another Old Drive Checker is using the data but is not responding. Please close its window first.'); process.exitCode = 1; return; }
       await new Promise((r) => { setTimeout(r, 300); });
-      if (await alreadyRunning()) { console.log('旧盘核对器已经开着，页面已打开。'); return; }
+      if (await alreadyRunning()) { console.log('Old Drive Checker is already open. Its page has been opened.'); return; }
     }
   }
   const helper = startHelper();
@@ -60,9 +60,9 @@ async function main() {
   const server = await startServer({ db, engine, copier, volumes, token, session });
   fs.writeFileSync(INSTANCE, JSON.stringify({ port: server.port, token }));
 
-  console.log('\n  旧盘核对器正在运行，页面已在浏览器里打开。');
-  console.log('  用完后关掉这个窗口就会退出。核对或复制时请不要关。\n');
-  if (db.recovered) console.log(`  上次的数据文件损坏了，或来自别的版本，已另存为 ${path.basename(db.recovered)}，并新建了一个。\n`);
+  console.log('\n  Old Drive Checker is running. The page is open in your browser.');
+  console.log('  Close this window when you are finished. Do not close it while checking or copying.\n');
+  if (db.recovered) console.log(`  The last data file was damaged or came from another version. It was saved as ${path.basename(db.recovered)} and a new one was created.\n`);
   open(server.url);
   if (process.env.JPC_NO_OPEN) console.log(server.url);
 
@@ -75,7 +75,7 @@ async function main() {
     await server.close();
     volumes.stop(); helper.stop();
     await pool.close();
-    try { db.close(); } catch { /* 正在退出 */ }
+    try { db.close(); } catch { /* Quitting */ }
     process.exit(0);
   };
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(s, quit);
@@ -83,6 +83,6 @@ async function main() {
 
 try { await main(); } catch (e) {
   if (process.env.JPC_DEBUG) console.error(e);
-  console.error(`旧盘核对器打不开，没法在 ${DATA} 里保存数据。\n请看看那个文件夹能不能写入、C 盘是不是满了，再重新双击。（${e.code ?? e.message}）`);
+  console.error(`Old Drive Checker could not start because it cannot save data in ${DATA}.\nPlease check that the folder can be written to and that drive C: is not full, then double-click again. (${e.code ?? e.message})`);
   process.exit(1);
 }

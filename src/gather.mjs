@@ -1,9 +1,9 @@
-// 把很多文件夹归并成不多的几条，给用户勾选。
+// Merges many folders into a few entries for the user to tick.
 
 /**
- * dirs: [{dir, count}]，dir 是完整路径，盘根目录写成 E:\。
- * 返回 [{path, deep, count}]：deep 表示包括子文件夹，否则只指直接放在这个文件夹里的文件。
- * 从最外层往里展开，能分开的尽量分开，直到再展开就超过 max 条。每个文件恰好属于其中一条。
+ * dirs: [{dir, count}], where dir is a full path and a drive root is written as E:\.
+ * Returns [{path, deep, count}]: deep means subfolders are included; otherwise only files directly in this folder.
+ * Opens up from the outermost level and separates as much as possible, until one more step would exceed max entries. Each file belongs to exactly one entry.
  */
 export function gather(dirs, max) {
   const top = { path: '', parts: [], own: 0, kids: new Map(), count: 0 };
@@ -23,7 +23,7 @@ export function gather(dirs, max) {
     const more = list[i].kids.size ? open(list[i]) : null;
     if (!more || list.length - 1 + more.length > max) { i++; continue; }
     list.splice(i, 1);
-    list.push(...more); // 放到最后，先把外层的都展开一遍
+    list.push(...more); // To the back of the queue, so the outer levels are all opened first
   }
   return list.map((n) => ({ path: n.path, deep: n.kids.size > 0, count: n.count })).sort((a, b) => (a.path < b.path ? -1 : 1));
 }
